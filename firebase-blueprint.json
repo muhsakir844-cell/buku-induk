@@ -1,0 +1,476 @@
+{
+  "entities": {
+    "SchoolProfile": {
+      "title": "SchoolProfile",
+      "description": "Identitas lembaga sekolah/madrasah (MI/SD, MTs/SMP, MA/SMA/SMK).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "level": { "type": "string", "enum": ["MI/SD", "MTs/SMP", "MA/SMA/SMK"] },
+        "npsn": { "type": "string", "maxLength": 32 },
+        "nsm": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["Negeri", "Swasta"] },
+        "address": { "type": "string", "maxLength": 300 },
+        "village": { "type": "string", "maxLength": 100 },
+        "district": { "type": "string", "maxLength": 100 },
+        "city": { "type": "string", "maxLength": 100 },
+        "province": { "type": "string", "maxLength": 100 },
+        "postal_code": { "type": "string", "maxLength": 16 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 120 },
+        "website": { "type": "string", "maxLength": 200 },
+        "principal_name": { "type": "string", "maxLength": 140 },
+        "principal_nip": { "type": "string", "maxLength": 40 },
+        "logo_url": { "type": "string", "maxLength": 500 },
+        "principal_photo_url": { "type": "string", "maxLength": 500 },
+        "letterhead_text": { "type": "string", "maxLength": 400 },
+        "principal_signature_text": { "type": "string", "maxLength": 160 },
+        "principal_signature_url": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "level", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ApplicationSettings": {
+      "title": "ApplicationSettings",
+      "description": "Pengaturan aplikasi dan cetak kartu siswa.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "session_timeout_minutes": { "type": "number" },
+        "max_upload_mb": { "type": "number" },
+        "card_orientation": { "type": "string", "enum": ["landscape", "portrait"] },
+        "card_per_page": { "type": "number" },
+        "card_default_template": { "type": "string", "enum": ["navy-classic", "emerald-modern", "minimal-white"] },
+        "auto_backup_enabled": { "type": "boolean" },
+        "auto_backup_schedule": { "type": "string", "maxLength": 64 },
+        "maintenance_mode": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "card_orientation", "card_default_template", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SystemMeta": {
+      "title": "SystemMeta",
+      "description": "Penanda inisialisasi awal sistem (seed sentinel).",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "seedVersion": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seeded", "seedVersion", "createdBy", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil pengguna terautentikasi dan peran RBAC (terisolasi untuk pemilik/Super Admin).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "maxLength": 80 },
+        "full_name": { "type": "string", "maxLength": 140 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "role_id": { "type": "number" },
+        "role_key": { "type": "string", "enum": ["super_admin", "admin_sekolah", "operator", "wali_kelas", "pending"] },
+        "assigned_rombel_id": { "type": "number" },
+        "is_active": { "type": "boolean" },
+        "last_login_at": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "username", "full_name", "email", "role_id", "role_key", "is_active", "createdAt", "updatedAt"]
+    },
+    "AcademicYear": {
+      "title": "AcademicYear",
+      "description": "Tahun ajaran sekolah/madrasah.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "year_name": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "start_date": { "type": "string", "maxLength": 32 },
+        "end_date": { "type": "string", "maxLength": 32 },
+        "is_active": { "type": "boolean" },
+        "is_archived": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "year_name", "is_active", "is_archived", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Semester": {
+      "title": "Semester",
+      "description": "Semester Ganjil/Genap pada tahun ajaran.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "academic_year_id": { "type": "number" },
+        "name": { "type": "string", "enum": ["Ganjil", "Genap"] },
+        "start_date": { "type": "string", "maxLength": 32 },
+        "end_date": { "type": "string", "maxLength": 32 },
+        "is_active": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "academic_year_id", "name", "is_active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SchoolClass": {
+      "title": "SchoolClass",
+      "description": "Tingkat kelas (I-VI, VII-IX, X-XII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "level_name": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "level_order": { "type": "number" },
+        "description": { "type": "string", "maxLength": 200 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "level_name", "level_order", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Rombel": {
+      "title": "Rombel",
+      "description": "Rombongan belajar / kelas paralel.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "class_id": { "type": "number" },
+        "academic_year_id": { "type": "number" },
+        "rombel_name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "homeroom_teacher_id": { "type": "number" },
+        "homeroom_teacher_name": { "type": "string", "maxLength": 140 },
+        "capacity": { "type": "number" },
+        "room_name": { "type": "string", "maxLength": 80 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "class_id", "academic_year_id", "rombel_name", "capacity", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Data induk peserta didik termasuk keluarga dan alamat (PII terbatas untuk staf sekolah aktif).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "nis": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "nisn": { "type": "string", "maxLength": 40 },
+        "full_name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "nickname": { "type": "string", "maxLength": 60 },
+        "gender": { "type": "string", "enum": ["L", "P"] },
+        "birth_place": { "type": "string", "maxLength": 100 },
+        "birth_date": { "type": "string", "maxLength": 32 },
+        "religion": { "type": "string", "maxLength": 40 },
+        "nationality": { "type": "string", "maxLength": 60 },
+        "child_order": { "type": "number" },
+        "siblings_count": { "type": "number" },
+        "daily_language": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 140 },
+        "photo_url": { "type": "string", "maxLength": 500 },
+        "previous_school": { "type": "string", "maxLength": 160 },
+        "previous_certificate_no": { "type": "string", "maxLength": 80 },
+        "previous_school_nis": { "type": "string", "maxLength": 40 },
+        "entry_date": { "type": "string", "maxLength": 32 },
+        "entry_year": { "type": "number" },
+        "accepted_class": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Aktif", "Pindahan Masuk", "Pindahan Keluar", "Lulus", "Tinggal Kelas", "Alumni", "Nonaktif"] },
+        "current_rombel_id": { "type": "number" },
+        "current_academic_year_id": { "type": "number" },
+        "kk_number": { "type": "string", "maxLength": 40 },
+        "nik": { "type": "string", "maxLength": 40 },
+        "birth_certificate_no": { "type": "string", "maxLength": 80 },
+        "kip_number": { "type": "string", "maxLength": 60 },
+        "pkh_number": { "type": "string", "maxLength": 60 },
+        "kks_number": { "type": "string", "maxLength": 60 },
+        "bpjs_number": { "type": "string", "maxLength": 60 },
+        "family": { "type": "object" },
+        "address": { "type": "object" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nis", "full_name", "gender", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "StudentDocument": {
+      "title": "StudentDocument",
+      "description": "Metadata dokumen pendukung siswa (KK, Akta, Ijazah, dll.).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "student_id": { "type": "number" },
+        "doc_type": { "type": "string", "maxLength": 80 },
+        "doc_name": { "type": "string", "maxLength": 160 },
+        "file_url": { "type": "string", "maxLength": 500 },
+        "file_size": { "type": "number" },
+        "uploaded_at": { "type": "string", "maxLength": 64 },
+        "uploaded_by": { "type": "string", "maxLength": 140 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "student_id", "doc_type", "doc_name", "file_url", "createdBy", "createdAt"]
+    },
+    "StudentRombelHistory": {
+      "title": "StudentRombelHistory",
+      "description": "Riwayat perubahan rombel, kenaikan kelas, dan mutasi siswa.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "student_id": { "type": "number" },
+        "academic_year_id": { "type": "number" },
+        "rombel_id": { "type": "number" },
+        "class_name": { "type": "string", "maxLength": 40 },
+        "rombel_name": { "type": "string", "maxLength": 40 },
+        "academic_year_name": { "type": "string", "maxLength": 40 },
+        "action_type": { "type": "string", "enum": ["Masuk Awal", "Pindah Rombel", "Kenaikan Kelas", "Tinggal Kelas", "Pindahan Masuk", "Lulus"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "recorded_at": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "student_id", "rombel_id", "action_type", "createdBy", "createdAt"]
+    },
+    "AttendanceSession": {
+      "title": "AttendanceSession",
+      "description": "Sesi absensi (misal Pagi Utama, Siang).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "session_name": { "type": "string", "maxLength": 80 },
+        "start_time": { "type": "string", "maxLength": 16 },
+        "end_time": { "type": "string", "maxLength": 16 },
+        "is_default": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "session_name", "start_time", "end_time", "is_default", "createdBy", "createdAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Catatan kehadiran harian siswa per rombel dan sesi.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "student_id": { "type": "number" },
+        "rombel_id": { "type": "number" },
+        "academic_year_id": { "type": "number" },
+        "semester_id": { "type": "number" },
+        "session_id": { "type": "number" },
+        "attendance_date": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["Hadir", "Sakit", "Izin", "Alpa"] },
+        "notes": { "type": "string", "maxLength": 240 },
+        "recorded_by": { "type": "string", "maxLength": 140 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "student_id", "rombel_id", "session_id", "attendance_date", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "StudentTransfer": {
+      "title": "StudentTransfer",
+      "description": "Arsip mutasi / siswa pindahan masuk dan keluar.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "student_id": { "type": "number" },
+        "transfer_type": { "type": "string", "enum": ["Masuk", "Keluar"] },
+        "origin_school": { "type": "string", "maxLength": 160 },
+        "destination_school": { "type": "string", "maxLength": 160 },
+        "transfer_date": { "type": "string", "maxLength": 32 },
+        "reason": { "type": "string", "maxLength": 300 },
+        "letter_number": { "type": "string", "maxLength": 80 },
+        "target_class": { "type": "string", "maxLength": 40 },
+        "document_url": { "type": "string", "maxLength": 500 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "recorded_by": { "type": "string", "maxLength": 140 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "student_id", "transfer_type", "transfer_date", "createdBy", "createdAt"]
+    },
+    "StudentGraduation": {
+      "title": "StudentGraduation",
+      "description": "Catatan kelulusan peserta didik.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "student_id": { "type": "number" },
+        "academic_year_id": { "type": "number" },
+        "graduation_year": { "type": "number" },
+        "last_rombel_id": { "type": "number" },
+        "last_rombel_name": { "type": "string", "maxLength": 60 },
+        "certificate_no": { "type": "string", "maxLength": 80 },
+        "skl_no": { "type": "string", "maxLength": 80 },
+        "graduation_date": { "type": "string", "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "recorded_by": { "type": "string", "maxLength": 140 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "student_id", "graduation_year", "createdBy", "createdAt"]
+    },
+    "AlumniRecord": {
+      "title": "AlumniRecord",
+      "description": "Data alumni sekolah/madrasah.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "student_id": { "type": "number" },
+        "nis": { "type": "string", "maxLength": 40 },
+        "nisn": { "type": "string", "maxLength": 40 },
+        "full_name": { "type": "string", "maxLength": 160 },
+        "gender": { "type": "string", "enum": ["L", "P"] },
+        "graduation_year": { "type": "number" },
+        "last_rombel_name": { "type": "string", "maxLength": 60 },
+        "certificate_no": { "type": "string", "maxLength": 80 },
+        "skl_no": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 140 },
+        "address": { "type": "string", "maxLength": 300 },
+        "current_activity": { "type": "string", "maxLength": 200 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "student_id", "full_name", "gender", "graduation_year", "createdBy", "createdAt", "updatedAt"]
+    },
+    "StudentCardRecord": {
+      "title": "StudentCardRecord",
+      "description": "Riwayat penerbitan kartu pelajar QR.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "student_id": { "type": "number" },
+        "card_number": { "type": "string", "maxLength": 60 },
+        "design_template": { "type": "string", "enum": ["navy-classic", "emerald-modern", "minimal-white"] },
+        "qr_payload": { "type": "string", "maxLength": 240 },
+        "issued_date": { "type": "string", "maxLength": 32 },
+        "printed_by": { "type": "string", "maxLength": 140 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "student_id", "card_number", "design_template", "qr_payload", "createdBy", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Log audit aktivitas pengguna (append-only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "user_id": { "type": "number" },
+        "user_name": { "type": "string", "maxLength": 140 },
+        "user_role": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "maxLength": 64 },
+        "module": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 400 },
+        "ip_address": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "user_name", "user_role", "action", "module", "description", "createdBy", "createdAt"]
+    },
+    "BackupHistory": {
+      "title": "BackupHistory",
+      "description": "Riwayat pembuatan file backup SQL/ZIP (Super Admin only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "file_name": { "type": "string", "maxLength": 160 },
+        "backup_type": { "type": "string", "enum": ["SQL", "ZIP"] },
+        "scope": { "type": "string", "maxLength": 64 },
+        "file_size": { "type": "number" },
+        "is_auto_pre_restore": { "type": "boolean" },
+        "created_by": { "type": "string", "maxLength": 140 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "file_name", "backup_type", "scope", "file_size", "createdBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/school_config/profile": {
+      "schema": { "$ref": "#/entities/SchoolProfile" },
+      "description": "Profil tunggal identitas sekolah/madrasah."
+    },
+    "/school_config/settings": {
+      "schema": { "$ref": "#/entities/ApplicationSettings" },
+      "description": "Pengaturan tunggal aplikasi."
+    },
+    "/school_config/meta": {
+      "schema": { "$ref": "#/entities/SystemMeta" },
+      "description": "Penanda inisialisasi awal."
+    },
+    "/user_profiles/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil pengguna dan peran RBAC berbasis Firebase UID."
+    },
+    "/academic_years/{yearId}": {
+      "schema": { "$ref": "#/entities/AcademicYear" },
+      "description": "Koleksi tahun ajaran."
+    },
+    "/semesters/{semesterId}": {
+      "schema": { "$ref": "#/entities/Semester" },
+      "description": "Koleksi semester."
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/SchoolClass" },
+      "description": "Koleksi tingkat kelas."
+    },
+    "/rombels/{rombelId}": {
+      "schema": { "$ref": "#/entities/Rombel" },
+      "description": "Koleksi rombongan belajar."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Koleksi data induk siswa."
+    },
+    "/students/{studentId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/StudentDocument" },
+      "description": "Subkoleksi dokumen pendukung siswa."
+    },
+    "/students/{studentId}/rombel_history/{historyId}": {
+      "schema": { "$ref": "#/entities/StudentRombelHistory" },
+      "description": "Subkoleksi riwayat kelas/rombel siswa."
+    },
+    "/attendance_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/AttendanceSession" },
+      "description": "Koleksi sesi absensi."
+    },
+    "/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Koleksi catatan absensi harian."
+    },
+    "/student_transfers/{transferId}": {
+      "schema": { "$ref": "#/entities/StudentTransfer" },
+      "description": "Koleksi mutasi siswa pindahan."
+    },
+    "/student_graduation/{gradId}": {
+      "schema": { "$ref": "#/entities/StudentGraduation" },
+      "description": "Koleksi kelulusan siswa."
+    },
+    "/alumni/{alumniId}": {
+      "schema": { "$ref": "#/entities/AlumniRecord" },
+      "description": "Koleksi data alumni."
+    },
+    "/student_cards/{cardId}": {
+      "schema": { "$ref": "#/entities/StudentCardRecord" },
+      "description": "Koleksi riwayat kartu pelajar QR."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Koleksi log aktivitas pengguna (append-only)."
+    },
+    "/backup_history/{backupId}": {
+      "schema": { "$ref": "#/entities/BackupHistory" },
+      "description": "Koleksi riwayat backup (Super Admin only)."
+    }
+  }
+}

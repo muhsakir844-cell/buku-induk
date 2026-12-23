@@ -1,0 +1,6 @@
+{
+  "name": "Buku Induk Digital",
+  "description": "Sistem Informasi Administrasi Data Peserta Didik lengkap untuk sekolah dan madrasah (MI/SD, MTs/SMP, MA/SMA/SMK).",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
