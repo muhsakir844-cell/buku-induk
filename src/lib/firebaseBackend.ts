@@ -714,9 +714,10 @@ interface StudentExcelCol {
 }
 
 const STUDENT_EXCEL_COLUMNS: StudentExcelCol[] = [
-  // Identitas Siswa (14)
+  // Identitas Siswa (15)
   { header: 'NIS', section: 'identitas', key: 'nis', aliases: ['nis'], width: 14, example: '2025999' },
   { header: 'NISN', section: 'identitas', key: 'nisn', aliases: ['nisn'], width: 15, example: '0123456999' },
+  { header: 'NIK Siswa', section: 'identitas', key: 'nik', aliases: ['NIK', 'nik', 'NIK Siswa'], width: 20, example: '3201011005130001' },
   { header: 'Nama Lengkap', section: 'identitas', key: 'full_name', aliases: ['full_name', 'nama'], width: 28, example: 'Ahmad Rizky Pratama' },
   { header: 'Nama Panggilan', section: 'identitas', key: 'nickname', aliases: ['nickname'], width: 16, example: 'Rizky' },
   { header: 'Jenis Kelamin (L/P)', section: 'identitas', key: 'gender', aliases: ['Jenis Kelamin', 'JK', 'gender'], width: 18, example: 'L' },
@@ -764,9 +765,8 @@ const STUDENT_EXCEL_COLUMNS: StudentExcelCol[] = [
   { header: 'Diterima di Kelas', section: 'pendidikan', key: 'accepted_class', aliases: ['accepted_class'], width: 17, example: 'VII' },
   { header: 'Status Siswa', section: 'pendidikan', key: 'status', aliases: ['Status', 'status'], width: 16, example: 'Aktif' },
   { header: 'Rombel Saat Ini', section: 'pendidikan', key: 'rombel_name', aliases: ['Rombel', 'rombel_name'], width: 16, example: 'VII-A' },
-  // Data Administrasi (7)
+  // Data Administrasi (6)
   { header: 'No. Kartu Keluarga (KK)', section: 'admin', key: 'kk_number', aliases: ['No. KK', 'kk_number'], width: 22, example: '3201011001100001' },
-  { header: 'NIK Siswa', section: 'admin', key: 'nik', aliases: ['NIK', 'nik'], width: 20, example: '3201011005130001' },
   { header: 'No. Akta Kelahiran', section: 'admin', key: 'birth_certificate_no', aliases: ['birth_certificate_no'], width: 22, example: '3201-LU-10052013-0001' },
   { header: 'No. KIP', section: 'admin', key: 'kip_number', aliases: ['kip_number'], width: 16, example: '' },
   { header: 'No. PKH', section: 'admin', key: 'pkh_number', aliases: ['pkh_number'], width: 16, example: '' },

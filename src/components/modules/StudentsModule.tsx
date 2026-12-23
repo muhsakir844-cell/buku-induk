@@ -427,6 +427,7 @@ export function StudentsModule({ user, school }: { user: PublicUser; school: Sch
                 <dt className="col-span-2 text-slate-500">Anak ke / Bersaudara</dt><dd className="col-span-3 font-medium tabular-nums">{st.child_order} dari {st.siblings_count}</dd>
                 <dt className="col-span-2 text-slate-500">Bahasa Sehari-hari</dt><dd className="col-span-3 font-medium">{st.daily_language || '-'}</dd>
                 <dt className="col-span-2 text-slate-500">Nomor HP / Email</dt><dd className="col-span-3 font-medium">{st.phone || '-'} / {st.email || '-'}</dd>
+                <dt className="col-span-2 text-slate-500">NIK Siswa</dt><dd className="col-span-3 font-mono tabular-nums">{st.nik || '-'}</dd>
                 <dt className="col-span-2 text-slate-500">No. Kartu Keluarga</dt><dd className="col-span-3 font-mono tabular-nums">{st.kk_number || '-'}</dd>
                 <dt className="col-span-2 text-slate-500">No. Akta Lahir</dt><dd className="col-span-3 font-mono tabular-nums">{st.birth_certificate_no || '-'}</dd>
                 <dt className="col-span-2 text-slate-500">KIP / PKH / KKS</dt><dd className="col-span-3 font-mono">{[st.kip_number, st.pkh_number, st.kks_number].filter(Boolean).join(' · ') || '-'}</dd>
@@ -707,7 +708,7 @@ export function StudentsModule({ user, school }: { user: PublicUser; school: Sch
                 <th className="px-4 py-3 font-semibold w-12">Foto</th>
                 <th className="px-4 py-3 font-semibold">
                   <button type="button" onClick={() => toggleSort('nis')} className="inline-flex items-center gap-1 cursor-pointer hover:text-[#0F2540]">
-                    NIS / NISN <ArrowUpDown className="w-3 h-3" />
+                    NIS / NISN / NIK <ArrowUpDown className="w-3 h-3" />
                   </button>
                 </th>
                 <th className="px-4 py-3 font-semibold">
@@ -750,7 +751,8 @@ export function StudentsModule({ user, school }: { user: PublicUser; school: Sch
                     </td>
                     <td className="px-4 py-2.5 font-mono text-xs tabular-nums text-slate-700 whitespace-nowrap">
                       <div className="font-semibold text-[#0F2540]">{st.nis}</div>
-                      <div className="text-slate-500">{st.nisn}</div>
+                      <div className="text-slate-500">{st.nisn || '-'}</div>
+                      <div className="text-[11px] text-slate-400">NIK: {st.nik || '-'}</div>
                     </td>
                     <td className="px-4 py-2.5">
                       <button
@@ -883,6 +885,7 @@ export function StudentsModule({ user, school }: { user: PublicUser; school: Sch
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   <Field label="NIS *" value={form.nis} onChange={(v) => setForm({ ...form, nis: v })} required mono />
                   <Field label="NISN *" value={form.nisn} onChange={(v) => setForm({ ...form, nisn: v })} required mono />
+                  <Field label="NIK Siswa" value={form.nik} onChange={(v) => setForm({ ...form, nik: v })} mono />
                   <Field label="Nama Lengkap *" value={form.full_name} onChange={(v) => setForm({ ...form, full_name: v })} required />
                   <Field label="Nama Panggilan" value={form.nickname} onChange={(v) => setForm({ ...form, nickname: v })} />
                   <div>

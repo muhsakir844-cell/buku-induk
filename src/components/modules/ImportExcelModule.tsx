@@ -10,6 +10,7 @@ interface PreviewRow {
   data: {
     nis: string;
     nisn: string;
+    nik?: string;
     full_name: string;
     gender: string;
     rombel_name: string;
@@ -145,8 +146,8 @@ export function ImportExcelModule() {
 
         <div className="mt-5 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-5 gap-3 text-xs">
           <div>
-            <p className="font-semibold text-[#0F2540]">Identitas (14)</p>
-            <p className="text-slate-500 mt-0.5">NIS, NISN, Nama, JK, TTL, Agama, Anak ke, Saudara, Bahasa, HP, Email</p>
+            <p className="font-semibold text-[#0F2540]">Identitas (15)</p>
+            <p className="text-slate-500 mt-0.5">NIS, NISN, NIK Siswa, Nama, JK, TTL, Agama, Anak ke, Saudara, Bahasa, HP, Email</p>
           </div>
           <div>
             <p className="font-semibold text-[#0F2540]">Keluarga (15)</p>
@@ -161,8 +162,8 @@ export function ImportExcelModule() {
             <p className="text-slate-500 mt-0.5">Asal Sekolah, No. Ijazah, NIS Asal, Tgl/Thn Masuk, Kelas, Status, Rombel</p>
           </div>
           <div>
-            <p className="font-semibold text-[#0F2540]">Administrasi (7)</p>
-            <p className="text-slate-500 mt-0.5">No. KK, NIK Siswa, Akta Lahir, KIP, PKH, KKS, BPJS/KIS</p>
+            <p className="font-semibold text-[#0F2540]">Administrasi (6)</p>
+            <p className="text-slate-500 mt-0.5">No. KK, Akta Lahir, KIP, PKH, KKS, BPJS/KIS</p>
           </div>
         </div>
       </div>
@@ -210,6 +211,7 @@ export function ImportExcelModule() {
                   <th className="px-4 py-2.5 font-semibold">Status Validasi</th>
                   <th className="px-4 py-2.5 font-semibold">NIS</th>
                   <th className="px-4 py-2.5 font-semibold">NISN</th>
+                  <th className="px-4 py-2.5 font-semibold">NIK Siswa</th>
                   <th className="px-4 py-2.5 font-semibold">Nama Lengkap</th>
                   <th className="px-4 py-2.5 font-semibold">L/P</th>
                   <th className="px-4 py-2.5 font-semibold">Rombel</th>
@@ -233,6 +235,7 @@ export function ImportExcelModule() {
                     </td>
                     <td className="px-4 py-2 font-mono tabular-nums">{r.data.nis || '-'}</td>
                     <td className="px-4 py-2 font-mono tabular-nums">{r.data.nisn || '-'}</td>
+                    <td className="px-4 py-2 font-mono tabular-nums">{r.data.nik || '-'}</td>
                     <td className="px-4 py-2 font-semibold text-[#0F2540]">{r.data.full_name || '-'}</td>
                     <td className="px-4 py-2">{r.data.gender}</td>
                     <td className="px-4 py-2">{r.data.rombel_name || '-'}</td>
