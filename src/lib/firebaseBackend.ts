@@ -703,6 +703,165 @@ function buildWorkbookBlob(rows: Record<string, unknown>[], sheetName = 'Data'):
   });
 }
 
+// Canonical 53-column mapping matching EMPTY_FORM in StudentsModule.tsx (100% synced)
+interface StudentExcelCol {
+  header: string;
+  section: 'identitas' | 'keluarga' | 'alamat' | 'pendidikan' | 'admin';
+  key: string;
+  aliases?: string[];
+  width: number;
+  example: string | number;
+}
+
+const STUDENT_EXCEL_COLUMNS: StudentExcelCol[] = [
+  // Identitas Siswa (14)
+  { header: 'NIS', section: 'identitas', key: 'nis', aliases: ['nis'], width: 14, example: '2025999' },
+  { header: 'NISN', section: 'identitas', key: 'nisn', aliases: ['nisn'], width: 15, example: '0123456999' },
+  { header: 'Nama Lengkap', section: 'identitas', key: 'full_name', aliases: ['full_name', 'nama'], width: 28, example: 'Ahmad Rizky Pratama' },
+  { header: 'Nama Panggilan', section: 'identitas', key: 'nickname', aliases: ['nickname'], width: 16, example: 'Rizky' },
+  { header: 'Jenis Kelamin (L/P)', section: 'identitas', key: 'gender', aliases: ['Jenis Kelamin', 'JK', 'gender'], width: 18, example: 'L' },
+  { header: 'Tempat Lahir', section: 'identitas', key: 'birth_place', aliases: ['birth_place'], width: 16, example: 'Bogor' },
+  { header: 'Tanggal Lahir (YYYY-MM-DD)', section: 'identitas', key: 'birth_date', aliases: ['Tanggal Lahir', 'birth_date'], width: 24, example: '2013-05-10' },
+  { header: 'Agama', section: 'identitas', key: 'religion', aliases: ['religion'], width: 14, example: 'Islam' },
+  { header: 'Kewarganegaraan', section: 'identitas', key: 'nationality', aliases: ['nationality'], width: 16, example: 'Indonesia' },
+  { header: 'Anak Ke', section: 'identitas', key: 'child_order', aliases: ['Anak Keberapa', 'child_order'], width: 10, example: 1 },
+  { header: 'Jumlah Saudara', section: 'identitas', key: 'siblings_count', aliases: ['siblings_count'], width: 15, example: 2 },
+  { header: 'Bahasa Sehari-hari', section: 'identitas', key: 'daily_language', aliases: ['daily_language'], width: 20, example: 'Bahasa Indonesia' },
+  { header: 'No. HP Siswa', section: 'identitas', key: 'phone', aliases: ['Nomor HP Siswa', 'phone'], width: 16, example: '081234567890' },
+  { header: 'Email Siswa', section: 'identitas', key: 'email', aliases: ['email'], width: 24, example: 'rizky@contoh.sch.id' },
+  // Data Keluarga (15)
+  { header: 'Nama Ayah', section: 'keluarga', key: 'father_name', aliases: ['father_name'], width: 24, example: 'H. Abdullah' },
+  { header: 'NIK Ayah', section: 'keluarga', key: 'father_nik', aliases: ['father_nik'], width: 20, example: '3201010101800001' },
+  { header: 'Pendidikan Ayah', section: 'keluarga', key: 'father_education', aliases: ['father_education'], width: 16, example: 'S1' },
+  { header: 'Pekerjaan Ayah', section: 'keluarga', key: 'father_occupation', aliases: ['father_occupation'], width: 18, example: 'Karyawan Swasta' },
+  { header: 'Penghasilan Ayah', section: 'keluarga', key: 'father_income', aliases: ['father_income'], width: 18, example: 'Rp 3.000.000 - Rp 5.000.000' },
+  { header: 'No. HP Ayah', section: 'keluarga', key: 'father_phone', aliases: ['Nomor HP Ayah', 'father_phone'], width: 16, example: '081211112222' },
+  { header: 'Nama Ibu', section: 'keluarga', key: 'mother_name', aliases: ['mother_name'], width: 24, example: 'Hj. Siti Aminah' },
+  { header: 'NIK Ibu', section: 'keluarga', key: 'mother_nik', aliases: ['mother_nik'], width: 20, example: '3201015505830002' },
+  { header: 'Pendidikan Ibu', section: 'keluarga', key: 'mother_education', aliases: ['mother_education'], width: 16, example: 'SMA/SMK' },
+  { header: 'Pekerjaan Ibu', section: 'keluarga', key: 'mother_occupation', aliases: ['mother_occupation'], width: 18, example: 'Ibu Rumah Tangga' },
+  { header: 'Penghasilan Ibu', section: 'keluarga', key: 'mother_income', aliases: ['mother_income'], width: 18, example: '-' },
+  { header: 'No. HP Ibu', section: 'keluarga', key: 'mother_phone', aliases: ['Nomor HP Ibu', 'mother_phone'], width: 16, example: '081233334444' },
+  { header: 'Nama Wali', section: 'keluarga', key: 'guardian_name', aliases: ['guardian_name'], width: 20, example: '' },
+  { header: 'Hubungan Wali', section: 'keluarga', key: 'guardian_relation', aliases: ['Hubungan dengan Wali', 'guardian_relation'], width: 16, example: '' },
+  { header: 'No. HP Wali', section: 'keluarga', key: 'guardian_phone', aliases: ['Nomor HP Wali', 'guardian_phone'], width: 16, example: '' },
+  // Data Alamat (9)
+  { header: 'Alamat Lengkap', section: 'alamat', key: 'full_address', aliases: ['full_address'], width: 30, example: 'Jl. Pendidikan No. 12' },
+  { header: 'RT/RW', section: 'alamat', key: 'rt_rw', aliases: ['rt_rw'], width: 10, example: '002/005' },
+  { header: 'Desa/Kelurahan', section: 'alamat', key: 'village', aliases: ['village'], width: 18, example: 'Sukamaju' },
+  { header: 'Kecamatan', section: 'alamat', key: 'district', aliases: ['district'], width: 18, example: 'Cibinong' },
+  { header: 'Kabupaten/Kota', section: 'alamat', key: 'city', aliases: ['city'], width: 20, example: 'Kabupaten Bogor' },
+  { header: 'Provinsi', section: 'alamat', key: 'province', aliases: ['province'], width: 18, example: 'Jawa Barat' },
+  { header: 'Kode Pos', section: 'alamat', key: 'postal_code', aliases: ['postal_code'], width: 12, example: '16913' },
+  { header: 'Jarak ke Sekolah', section: 'alamat', key: 'distance_to_school', aliases: ['Jarak Rumah ke Sekolah', 'distance_to_school'], width: 18, example: '1.5 km' },
+  { header: 'Transportasi', section: 'alamat', key: 'transportation', aliases: ['Transportasi ke Sekolah', 'transportation'], width: 18, example: 'Sepeda Motor' },
+  // Data Pendidikan (8)
+  { header: 'Asal Sekolah', section: 'pendidikan', key: 'previous_school', aliases: ['previous_school'], width: 24, example: 'MI Negeri 1 Bogor' },
+  { header: 'No. Ijazah Sebelumnya', section: 'pendidikan', key: 'previous_certificate_no', aliases: ['previous_certificate_no'], width: 22, example: 'DN-02/MI/2025/009' },
+  { header: 'NIS Sekolah Asal', section: 'pendidikan', key: 'previous_school_nis', aliases: ['previous_school_nis'], width: 18, example: '19009' },
+  { header: 'Tanggal Masuk (YYYY-MM-DD)', section: 'pendidikan', key: 'entry_date', aliases: ['Tanggal Masuk', 'entry_date'], width: 24, example: '2025-07-14' },
+  { header: 'Tahun Masuk', section: 'pendidikan', key: 'entry_year', aliases: ['entry_year'], width: 13, example: 2025 },
+  { header: 'Diterima di Kelas', section: 'pendidikan', key: 'accepted_class', aliases: ['accepted_class'], width: 17, example: 'VII' },
+  { header: 'Status Siswa', section: 'pendidikan', key: 'status', aliases: ['Status', 'status'], width: 16, example: 'Aktif' },
+  { header: 'Rombel Saat Ini', section: 'pendidikan', key: 'rombel_name', aliases: ['Rombel', 'rombel_name'], width: 16, example: 'VII-A' },
+  // Data Administrasi (7)
+  { header: 'No. Kartu Keluarga (KK)', section: 'admin', key: 'kk_number', aliases: ['No. KK', 'kk_number'], width: 22, example: '3201011001100001' },
+  { header: 'NIK Siswa', section: 'admin', key: 'nik', aliases: ['NIK', 'nik'], width: 20, example: '3201011005130001' },
+  { header: 'No. Akta Kelahiran', section: 'admin', key: 'birth_certificate_no', aliases: ['birth_certificate_no'], width: 22, example: '3201-LU-10052013-0001' },
+  { header: 'No. KIP', section: 'admin', key: 'kip_number', aliases: ['kip_number'], width: 16, example: '' },
+  { header: 'No. PKH', section: 'admin', key: 'pkh_number', aliases: ['pkh_number'], width: 16, example: '' },
+  { header: 'No. KKS', section: 'admin', key: 'kks_number', aliases: ['kks_number'], width: 16, example: '' },
+  { header: 'No. BPJS/KIS', section: 'admin', key: 'bpjs_number', aliases: ['bpjs_number'], width: 16, example: '0001234567890' },
+];
+
+function formatExcelCellValue(raw: unknown, isDate = false): string {
+  if (raw === null || raw === undefined) return '';
+  if (isDate && typeof raw === 'number' && raw > 20000 && raw < 80000) {
+    // Convert Excel serial date to YYYY-MM-DD
+    const d = new Date(Math.round((raw - 25569) * 86400 * 1000));
+    if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+  }
+  return String(raw).trim();
+}
+
+function readExcelField(row: Record<string, unknown>, col: StudentExcelCol): string {
+  const isDate = col.key === 'birth_date' || col.key === 'entry_date';
+  if (Object.prototype.hasOwnProperty.call(row, col.header) && row[col.header] !== '') {
+    return formatExcelCellValue(row[col.header], isDate);
+  }
+  if (col.aliases) {
+    for (const alias of col.aliases) {
+      if (Object.prototype.hasOwnProperty.call(row, alias) && row[alias] !== '') {
+        return formatExcelCellValue(row[alias], isDate);
+      }
+    }
+  }
+  // Case-insensitive trimmed header fallback
+  const target = col.header.toLowerCase();
+  const aliasSet = new Set((col.aliases || []).map((a) => a.toLowerCase()));
+  for (const [k, v] of Object.entries(row)) {
+    const kn = k.trim().toLowerCase();
+    if (kn === target || aliasSet.has(kn)) {
+      return formatExcelCellValue(v, isDate);
+    }
+  }
+  return '';
+}
+
+function studentToExcelRow(
+  st: Student & { family?: Partial<StudentFamily> | null; address?: Partial<StudentAddress> | null },
+  rombelName: string
+): Record<string, unknown> {
+  const row: Record<string, unknown> = {};
+  for (const col of STUDENT_EXCEL_COLUMNS) {
+    if (col.section === 'keluarga') {
+      row[col.header] = st.family ? (st.family as Record<string, unknown>)[col.key] ?? '' : '';
+    } else if (col.section === 'alamat') {
+      row[col.header] = st.address ? (st.address as Record<string, unknown>)[col.key] ?? '' : '';
+    } else if (col.key === 'rombel_name') {
+      row[col.header] = rombelName;
+    } else {
+      row[col.header] = (st as unknown as Record<string, unknown>)[col.key] ?? '';
+    }
+  }
+  return row;
+}
+
+function buildStudentTemplateBlob(rombels: Rombel[]): Blob {
+  const wb = XLSX.utils.book_new();
+  const exampleRow: Record<string, unknown> = {};
+  for (const col of STUDENT_EXCEL_COLUMNS) {
+    if (col.key === 'rombel_name') {
+      exampleRow[col.header] = rombels[0]?.rombel_name || 'VII-A';
+    } else {
+      exampleRow[col.header] = col.example;
+    }
+  }
+  const wsData = XLSX.utils.json_to_sheet([exampleRow]);
+  wsData['!cols'] = STUDENT_EXCEL_COLUMNS.map((c) => ({ wch: c.width }));
+  XLSX.utils.book_append_sheet(wb, wsData, 'Template Siswa');
+
+  const rombelListText = rombels.map((r) => r.rombel_name).join(', ') || 'VII-A, VIII-A, IX-A';
+  const guideRows = [
+    { Bagian: 'Identitas', Kolom: 'NIS, Nama Lengkap, Jenis Kelamin (L/P)', Keterangan: 'WAJIB diisi. NIS tidak boleh duplikat.' },
+    { Bagian: 'Identitas', Kolom: 'NISN', Keterangan: 'Opsional (10 digit). Tidak boleh duplikat jika diisi.' },
+    { Bagian: 'Identitas', Kolom: 'Jenis Kelamin (L/P)', Keterangan: 'Isi L (Laki-laki) atau P (Perempuan).' },
+    { Bagian: 'Identitas / Pendidikan', Kolom: 'Tanggal Lahir / Tanggal Masuk', Keterangan: 'Format YYYY-MM-DD (contoh: 2013-05-10).' },
+    { Bagian: 'Pendidikan', Kolom: 'Status Siswa', Keterangan: 'Aktif, Pindahan Masuk, Pindahan Keluar, Lulus, Tinggal Kelas, Alumni, Nonaktif.' },
+    { Bagian: 'Pendidikan', Kolom: 'Rombel Saat Ini', Keterangan: `Gunakan nama rombel terdaftar: ${rombelListText}` },
+    { Bagian: 'NIK / KK / No. HP', Kolom: 'NIK, KK, NISN, No. HP', Keterangan: 'Tambahkan tanda petik tunggal (\') di depan di Excel jika angka panjang terpotong.' },
+    { Bagian: 'Catatan', Kolom: 'Baris Contoh', Keterangan: 'Hapus atau timpa baris contoh nomor 2 sebelum mengunggah file.' },
+  ];
+  const wsGuide = XLSX.utils.json_to_sheet(guideRows);
+  wsGuide['!cols'] = [{ wch: 24 }, { wch: 34 }, { wch: 68 }];
+  XLSX.utils.book_append_sheet(wb, wsGuide, 'Petunjuk Pengisian');
+
+  const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
+  return new Blob([out], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+}
+
 function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1024,33 +1183,80 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
     const buf = await file.arrayBuffer();
     const wb = XLSX.read(buf, { type: 'array' });
     const sheet = wb.Sheets[wb.SheetNames[0]];
-    const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
-    const existing = await listStudentsScoped(user);
+    const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '', raw: false });
+    const [existing, rombels] = await Promise.all([
+      listStudentsScoped(user),
+      listCol<Rombel>('rombels', 100),
+    ]);
     const nisSet = new Set(existing.map((s) => s.nis));
     const nisnSet = new Set(existing.map((s) => s.nisn).filter(Boolean));
     const seenNis = new Set<string>();
+    const seenNisn = new Set<string>();
+    const rombelNames = new Set(rombels.map((r) => r.rombel_name.trim().toLowerCase()));
+    const validStatuses = ['Aktif', 'Pindahan Masuk', 'Pindahan Keluar', 'Lulus', 'Tinggal Kelas', 'Alumni', 'Nonaktif'];
 
     const rows = rawRows.map((r, idx) => {
-      const nis = String(r.NIS || r.nis || '').trim();
-      const nisn = String(r.NISN || r.nisn || '').trim();
-      const full_name = String(r['Nama Lengkap'] || r.full_name || r.nama || '').trim();
-      const gender = String(r['Jenis Kelamin'] || r.gender || 'L').trim().toUpperCase().startsWith('P') ? 'P' : 'L';
-      const rombel_name = String(r.Rombel || r.rombel_name || '').trim();
-      const birth_place = String(r['Tempat Lahir'] || r.birth_place || '').trim();
-      const birth_date = String(r['Tanggal Lahir'] || r.birth_date || '').trim();
-      const father_name = String(r['Nama Ayah'] || r.father_name || '').trim();
-      const entry_year = Number(r['Tahun Masuk'] || r.entry_year || new Date().getFullYear());
+      const rootData: Record<string, unknown> = {};
+      const familyData: Record<string, string> = {};
+      const addressData: Record<string, string> = {};
+
+      for (const col of STUDENT_EXCEL_COLUMNS) {
+        const val = readExcelField(r, col);
+        if (col.section === 'keluarga') {
+          familyData[col.key] = val;
+        } else if (col.section === 'alamat') {
+          addressData[col.key] = val;
+        } else {
+          rootData[col.key] = val;
+        }
+      }
+
+      const nis = String(rootData.nis || '').trim();
+      const nisn = String(rootData.nisn || '').trim();
+      const full_name = String(rootData.full_name || '').trim();
+      const rawGender = String(rootData.gender || '').trim().toUpperCase();
+      const gender = rawGender.startsWith('P') ? 'P' : 'L';
+      const rombel_name = String(rootData.rombel_name || '').trim();
+      const statusRaw = String(rootData.status || '').trim();
+      const status = statusRaw && validStatuses.includes(statusRaw) ? statusRaw : 'Aktif';
+      const entry_year = Number(rootData.entry_year || new Date().getFullYear()) || new Date().getFullYear();
+
       const errors: string[] = [];
       if (!nis) errors.push('NIS kosong');
       if (!full_name) errors.push('Nama lengkap kosong');
+      if (rawGender && !rawGender.startsWith('L') && !rawGender.startsWith('P')) {
+        errors.push(`Jenis kelamin "${rawGender}" harus L atau P`);
+      }
       if (nis && (nisSet.has(nis) || seenNis.has(nis))) errors.push(`NIS ${nis} duplikat`);
-      if (nisn && nisnSet.has(nisn)) errors.push(`NISN ${nisn} sudah terdaftar`);
+      if (nisn && (nisnSet.has(nisn) || seenNisn.has(nisn))) errors.push(`NISN ${nisn} sudah terdaftar`);
+      if (rombel_name && rombelNames.size > 0 && !rombelNames.has(rombel_name.toLowerCase())) {
+        errors.push(`Rombel "${rombel_name}" tidak ditemukan`);
+      }
+      if (statusRaw && !validStatuses.includes(statusRaw)) {
+        errors.push(`Status "${statusRaw}" tidak valid`);
+      }
       if (nis) seenNis.add(nis);
+      if (nisn) seenNisn.add(nisn);
+
       return {
         rowNum: idx + 2,
         valid: errors.length === 0,
         errors,
-        data: { nis, nisn, full_name, gender, rombel_name, birth_place, birth_date, father_name, entry_year },
+        data: {
+          ...rootData,
+          nis,
+          nisn,
+          full_name,
+          gender,
+          rombel_name,
+          status,
+          entry_year,
+          child_order: Number(rootData.child_order || 1) || 1,
+          siblings_count: Number(rootData.siblings_count || 0) || 0,
+          father_name: familyData.father_name || '',
+          family: familyData,
+          address: addressData,
+        },
       };
     });
 
@@ -1072,14 +1278,15 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
     for (const r of rows) {
       const d = ((r as { data?: Record<string, unknown> }).data || r) as Record<string, unknown>;
       const id = nextNumId();
-      const rb = rombels.find((x) => x.rombel_name.toLowerCase() === String(d.rombel_name || '').toLowerCase());
+      const rb = rombels.find((x) => x.rombel_name.toLowerCase() === String(d.rombel_name || '').trim().toLowerCase());
       try {
         const clean = sanitizeStudentDoc(
           {
             ...d,
             current_rombel_id: rb?.id || null,
             current_academic_year_id: rb?.academic_year_id || 1,
-            family: { father_name: d.father_name || '' },
+            family: (d.family as Record<string, unknown>) || { father_name: d.father_name || '' },
+            address: (d.address as Record<string, unknown>) || {},
           },
           id
         );
@@ -1095,7 +1302,7 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
       }
     }
     if (successCount > 0) await batch.commit();
-    await logActivity(user, 'IMPORT', 'EXCEL', `Mengimpor ${successCount} siswa dari Excel (${failedCount} gagal).`);
+    await logActivity(user, 'IMPORT', 'EXCEL', `Mengimpor ${successCount} siswa lengkap (53 kolom) dari Excel (${failedCount} gagal).`);
     return { successCount, failedCount } as T;
   }
 
@@ -1813,20 +2020,8 @@ export async function firebaseApiDownload(rawUrl: string, fallbackFilename: stri
   const pathname = parsed.pathname;
 
   if (pathname === '/api/students/import/template') {
-    const rows = [
-      {
-        NIS: '2025999',
-        NISN: '0123456999',
-        'Nama Lengkap': 'Contoh Nama Siswa',
-        'Jenis Kelamin': 'L',
-        Rombel: 'VII-A',
-        'Tempat Lahir': 'Bogor',
-        'Tanggal Lahir': '2013-05-10',
-        'Nama Ayah': 'Nama Ayah',
-        'Tahun Masuk': 2025,
-      },
-    ];
-    triggerDownload(buildWorkbookBlob(rows, 'Template Siswa'), fallbackFilename);
+    const rombels = await listCol<Rombel>('rombels', 100);
+    triggerDownload(buildStudentTemplateBlob(rombels), fallbackFilename);
     return;
   }
 
@@ -1835,16 +2030,40 @@ export async function firebaseApiDownload(rawUrl: string, fallbackFilename: stri
       listStudentsScoped(user),
       listCol<Rombel>('rombels', 100),
     ]);
-    const rows = students.map((s) => ({
-      NIS: s.nis,
-      NISN: s.nisn,
-      'Nama Lengkap': s.full_name,
-      JK: s.gender,
-      Rombel: rombels.find((r) => r.id === s.current_rombel_id)?.rombel_name || '-',
-      Status: s.status,
-      'Tahun Masuk': s.entry_year,
-    }));
-    triggerDownload(buildWorkbookBlob(rows, 'Data Siswa'), fallbackFilename);
+    const q = (parsed.searchParams.get('q') || '').trim().toLowerCase();
+    const classId = parsed.searchParams.get('class_id');
+    const rombelId = parsed.searchParams.get('rombel_id');
+    const status = parsed.searchParams.get('status');
+    const entryYear = parsed.searchParams.get('entry_year');
+
+    const filtered = students.filter((s) => {
+      if (q && !`${s.full_name} ${s.nis} ${s.nisn} ${s.nik || ''}`.toLowerCase().includes(q)) return false;
+      if (rombelId && String(s.current_rombel_id || '') !== rombelId) return false;
+      if (classId) {
+        const r = rombels.find((rb) => rb.id === s.current_rombel_id);
+        if (!r || String(r.class_id) !== classId) return false;
+      }
+      if (status && status !== 'Semua' && s.status !== status) return false;
+      if (entryYear && String(s.entry_year) !== entryYear) return false;
+      return true;
+    });
+
+    const rows = filtered.map((s) => {
+      const rombelName = rombels.find((r) => r.id === s.current_rombel_id)?.rombel_name || '';
+      return studentToExcelRow(
+        s as Student & { family?: Partial<StudentFamily> | null; address?: Partial<StudentAddress> | null },
+        rombelName
+      );
+    });
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [studentToExcelRow({} as Student, '')]);
+    ws['!cols'] = STUDENT_EXCEL_COLUMNS.map((c) => ({ wch: c.width }));
+    XLSX.utils.book_append_sheet(wb, ws, 'Data Siswa');
+    const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
+    triggerDownload(
+      new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+      fallbackFilename
+    );
     return;
   }
 

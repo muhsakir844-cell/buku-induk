@@ -142,6 +142,29 @@ export function ImportExcelModule() {
             </div>
           </div>
         )}
+
+        <div className="mt-5 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-5 gap-3 text-xs">
+          <div>
+            <p className="font-semibold text-[#0F2540]">Identitas (14)</p>
+            <p className="text-slate-500 mt-0.5">NIS, NISN, Nama, JK, TTL, Agama, Anak ke, Saudara, Bahasa, HP, Email</p>
+          </div>
+          <div>
+            <p className="font-semibold text-[#0F2540]">Keluarga (15)</p>
+            <p className="text-slate-500 mt-0.5">Data lengkap Ayah, Ibu, dan Wali (NIK, Pendidikan, Pekerjaan, Penghasilan, HP)</p>
+          </div>
+          <div>
+            <p className="font-semibold text-[#0F2540]">Alamat (9)</p>
+            <p className="text-slate-500 mt-0.5">Alamat, RT/RW, Desa, Kec, Kota, Prov, Kode Pos, Jarak, Transportasi</p>
+          </div>
+          <div>
+            <p className="font-semibold text-[#0F2540]">Pendidikan (8)</p>
+            <p className="text-slate-500 mt-0.5">Asal Sekolah, No. Ijazah, NIS Asal, Tgl/Thn Masuk, Kelas, Status, Rombel</p>
+          </div>
+          <div>
+            <p className="font-semibold text-[#0F2540]">Administrasi (7)</p>
+            <p className="text-slate-500 mt-0.5">No. KK, NIK Siswa, Akta Lahir, KIP, PKH, KKS, BPJS/KIS</p>
+          </div>
+        </div>
       </div>
 
       {/* Preview Table */}
