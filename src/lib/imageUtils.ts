@@ -64,12 +64,12 @@ export async function compressStudentPhoto(file: File): Promise<string> {
   throw new Error('Foto terlalu kompleks untuk dikompresi. Coba gunakan pasfoto dengan latar polos.');
 }
 
-export type SchoolAssetMode = 'logo' | 'principal_photo' | 'principal_signature';
+export type SchoolAssetMode = 'logo' | 'principal_photo' | 'principal_signature' | 'school_stamp';
 
 /**
- * Resize and compress a school visual asset (logo, principal photo, signature)
+ * Resize and compress a school visual asset (logo, principal photo, signature, stamp)
  * so it fits comfortably inside Firestore (< 42 KB data URI).
- * Logos and signatures attempt transparent WebP/PNG first before falling back to JPEG.
+ * Logos, signatures, and stamps attempt transparent WebP/PNG first before falling back to JPEG.
  */
 export async function compressSchoolAsset(file: File, mode: SchoolAssetMode): Promise<string> {
   if (mode === 'principal_photo') {
@@ -98,12 +98,19 @@ export async function compressSchoolAsset(file: File, mode: SchoolAssetMode): Pr
         { maxW: 220, maxH: 96, mime: 'image/webp', quality: 0.72 },
         { maxW: 180, maxH: 80, mime: 'image/png' },
       ]
-    : [
-        { maxW: 240, maxH: 240, mime: 'image/webp', quality: 0.86 },
-        { maxW: 192, maxH: 192, mime: 'image/png' },
-        { maxW: 180, maxH: 180, mime: 'image/webp', quality: 0.74 },
-        { maxW: 144, maxH: 144, mime: 'image/png' },
-      ];
+    : mode === 'school_stamp'
+      ? [
+          { maxW: 220, maxH: 220, mime: 'image/webp', quality: 0.84 },
+          { maxW: 180, maxH: 180, mime: 'image/png' },
+          { maxW: 160, maxH: 160, mime: 'image/webp', quality: 0.72 },
+          { maxW: 132, maxH: 132, mime: 'image/png' },
+        ]
+      : [
+          { maxW: 240, maxH: 240, mime: 'image/webp', quality: 0.86 },
+          { maxW: 192, maxH: 192, mime: 'image/png' },
+          { maxW: 180, maxH: 180, mime: 'image/webp', quality: 0.74 },
+          { maxW: 144, maxH: 144, mime: 'image/png' },
+        ];
 
   for (const { maxW, maxH, mime, quality } of transparentAttempts) {
     const scale = Math.min(maxW / img.width, maxH / img.height, 1);

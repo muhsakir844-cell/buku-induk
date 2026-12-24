@@ -144,7 +144,9 @@ async function listCol<T>(path: string, maxItems = 400): Promise<T[]> {
   }
 }
 
-async function listStudentsScoped(user: ExtendedPublicUser): Promise<Student[]> {
+async function listStudentsScoped(
+  user: ExtendedPublicUser
+): Promise<Array<Student & { family?: StudentFamily | null; address?: StudentAddress | null }>> {
   const path = 'students';
   try {
     if (user.role_key === 'wali_kelas') {
@@ -152,10 +154,10 @@ async function listStudentsScoped(user: ExtendedPublicUser): Promise<Student[]> 
       const snap = await getDocs(
         query(collection(db, path), where('current_rombel_id', '==', user.assigned_rombel_id), limit(300))
       );
-      return snap.docs.map((d) => d.data() as Student);
+      return snap.docs.map((d) => d.data() as Student & { family?: StudentFamily | null; address?: StudentAddress | null });
     }
     const snap = await getDocs(query(collection(db, path), limit(500)));
-    return snap.docs.map((d) => d.data() as Student);
+    return snap.docs.map((d) => d.data() as Student & { family?: StudentFamily | null; address?: StudentAddress | null });
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }
@@ -386,6 +388,7 @@ async function ensureInitialSchoolConfig(uid: string): Promise<void> {
     letterhead_text: 'KEMENTERIAN AGAMA REPUBLIK INDONESIA · KANTOR KABUPATEN BOGOR',
     principal_signature_text: 'Kepala Madrasah',
     principal_signature_url: '',
+    school_stamp_url: '',
     createdBy: uid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -1472,6 +1475,9 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
     }
     const rows = rombelStudents.map((s) => {
       const rec = attByKey.get(s.id);
+      const fam = s.family;
+      const parentPhone = fam?.father_phone || fam?.mother_phone || fam?.guardian_phone || s.phone || '';
+      const parentName = fam?.father_name || fam?.mother_name || fam?.guardian_name || '';
       return {
         student_id: s.id,
         nis: s.nis,
@@ -1481,6 +1487,12 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
         status: rec?.status || 'Hadir',
         notes: rec?.notes || '',
         recorded: Boolean(rec),
+        saved: Boolean(rec),
+        parent_phone: parentPhone,
+        parent_name: parentName,
+        father_phone: fam?.father_phone || '',
+        mother_phone: fam?.mother_phone || '',
+        guardian_phone: fam?.guardian_phone || '',
       };
     });
     return { rows } as T;
@@ -1547,20 +1559,66 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
     const docId = `${st.id}_${dateStr}_${sessionId}`;
     const existingSnap = await getDoc(doc(db, 'attendance', docId));
     const rombel = rombels.find((r) => r.id === st.current_rombel_id);
+    const nowDate = new Date();
     const scannedAt = new Intl.DateTimeFormat('id-ID', {
       hour: '2-digit', minute: '2-digit', second: '2-digit',
-    }).format(new Date());
+    }).format(nowDate);
+
+    const fam = st.family;
+    const parentPhone = fam?.father_phone || fam?.mother_phone || fam?.guardian_phone || st.phone || '';
+    const parentName = fam?.father_name || fam?.mother_name || fam?.guardian_name || '';
+
+    const lateCutoff = String(body.late_cutoff || '').trim();
+    let isLate = false;
+    let lateMinutes = 0;
+    if (status === 'Hadir' && /^\d{1,2}:\d{2}$/.test(lateCutoff)) {
+      const [ch, cm] = lateCutoff.split(':').map(Number);
+      if (ch >= 0 && ch <= 23 && cm >= 0 && cm <= 59) {
+        const diff = nowDate.getHours() * 60 + nowDate.getMinutes() - (ch * 60 + cm);
+        if (diff > 0) {
+          isLate = true;
+          lateMinutes = diff;
+        }
+      }
+    }
+
+    const scanStudentPayload = {
+      id: st.id,
+      nis: st.nis,
+      nisn: st.nisn,
+      full_name: st.full_name,
+      gender: st.gender,
+      photo_url: st.photo_url,
+      rombel_name: rombel?.rombel_name || '-',
+      parent_phone: parentPhone,
+      parent_name: parentName,
+      father_phone: fam?.father_phone || '',
+      mother_phone: fam?.mother_phone || '',
+      guardian_phone: fam?.guardian_phone || '',
+    };
 
     if (existingSnap.exists()) {
       const prev = existingSnap.data() as AttendanceRecord;
+      const prevLate = /terlambat|lambat/i.test(prev.notes || '');
       return {
         duplicate: true,
-        message: `${st.full_name} sudah tercatat (${prev.status}) pada sesi ini.`,
+        message: `${st.full_name} sudah tercatat (${prev.status}${prevLate ? ' - Terlambat' : ''}) pada sesi ini.`,
         scannedAt,
-        student: { id: st.id, nis: st.nis, nisn: st.nisn, full_name: st.full_name, gender: st.gender, photo_url: st.photo_url, rombel_name: rombel?.rombel_name || '-' },
+        is_late: prevLate,
+        late_minutes: 0,
+        notes: prev.notes || '',
+        student: scanStudentPayload,
         status: prev.status,
+        record: { status: prev.status },
       } as T;
     }
+
+    const scanNote =
+      status === 'Hadir' && isLate
+        ? `Scan Barcode/QR · Terlambat ${lateMinutes} menit`
+        : status === 'Hadir' && lateCutoff
+          ? 'Scan Barcode/QR · Tepat waktu'
+          : 'Scan Barcode/QR';
 
     await setDoc(doc(db, 'attendance', docId), {
       id: nextNumId(),
@@ -1571,7 +1629,7 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
       session_id: sessionId,
       attendance_date: dateStr,
       status,
-      notes: 'Scan Barcode/QR',
+      notes: trunc(scanNote, 240),
       recorded_by: trunc(user.full_name, 140),
       createdBy: uid,
       createdAt: serverTimestamp(),
@@ -1580,20 +1638,26 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
 
     return {
       duplicate: false,
-      message: `${st.full_name} berhasil dicatat ${status}.`,
+      message: `${st.full_name} berhasil dicatat ${status}${isLate ? ` (Terlambat ${lateMinutes} menit)` : ''}.`,
       scannedAt,
-      student: { id: st.id, nis: st.nis, nisn: st.nisn, full_name: st.full_name, gender: st.gender, photo_url: st.photo_url, rombel_name: rombel?.rombel_name || '-' },
+      is_late: isLate,
+      late_minutes: lateMinutes,
+      notes: scanNote,
+      student: scanStudentPayload,
       status,
+      record: { status },
     } as T;
   }
 
   if (pathname === '/api/attendance/recap' && method === 'GET') {
     const rombelId = Number(search.get('rombel_id'));
     const monthStr = search.get('month') || new Date().toISOString().slice(0, 7);
-    const [students, attList] = await Promise.all([
+    const [students, attList, rombels] = await Promise.all([
       listStudentsScoped(user),
       listAttendanceScoped(user, rombelId),
+      listCol<Rombel>('rombels', 100),
     ]);
+    const rombelName = rombels.find((r) => r.id === rombelId)?.rombel_name || '-';
     const rombelStudents = students.filter((s) => s.current_rombel_id === rombelId);
     const monthAtt = attList.filter((a) => a.attendance_date.startsWith(monthStr));
     const recap = rombelStudents.map((s) => {
@@ -1603,17 +1667,23 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
       const izin = sa.filter((a) => a.status === 'Izin').length;
       const alpa = sa.filter((a) => a.status === 'Alpa').length;
       const total = hadir + sakit + izin + alpa;
+      const pct = total ? Math.round((hadir / total) * 100) : 0;
+      const fam = s.family;
       return {
         student_id: s.id,
         nis: s.nis,
         full_name: s.full_name,
+        rombel_name: rombelName,
         gender: s.gender,
         hadir,
         sakit,
         izin,
         alpa,
         total,
-        percentage: total ? Math.round((hadir / total) * 100) : 0,
+        percentage: pct,
+        persentase: pct,
+        parent_phone: fam?.father_phone || fam?.mother_phone || fam?.guardian_phone || s.phone || '',
+        parent_name: fam?.father_name || fam?.mother_name || fam?.guardian_name || '',
       };
     });
     return { recap } as T;
@@ -1936,28 +2006,38 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
     return { ok: true } as T;
   }
 
-  const schoolUploadMatch = pathname.match(/^\/api\/school-profile\/upload\/(logo|principal_photo|principal_signature)$/);
-  if (schoolUploadMatch && method === 'POST') {
+  const schoolUploadMatch = pathname.match(/^\/api\/school-profile\/upload\/(logo|principal_photo|principal_signature|school_stamp)$/);
+  if (schoolUploadMatch && (method === 'POST' || method === 'DELETE')) {
     if (user.role_key !== 'super_admin' && user.role_key !== 'admin_sekolah') {
       throw new Error('Hanya Super Admin atau Admin Sekolah yang dapat mengganti aset lembaga.');
     }
     const field = schoolUploadMatch[1] as SchoolAssetMode;
+    const fieldMap: Record<SchoolAssetMode, string> = {
+      logo: 'logo_url',
+      principal_photo: 'principal_photo_url',
+      principal_signature: 'principal_signature_url',
+      school_stamp: 'school_stamp_url',
+    };
+    const labelMap: Record<SchoolAssetMode, string> = {
+      logo: 'logo lembaga',
+      principal_photo: 'foto kepala sekolah/madrasah',
+      principal_signature: 'tanda tangan kepala sekolah/madrasah',
+      school_stamp: 'stempel sekolah/madrasah',
+    };
+    if (method === 'DELETE') {
+      await updateDoc(doc(db, 'school_config', 'profile'), {
+        [fieldMap[field]]: '',
+        updatedAt: serverTimestamp(),
+      }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, 'school_config/profile'));
+      await logActivity(user, 'UPDATE', 'PENGATURAN', `Menghapus ${labelMap[field]}.`);
+      return { url: '' } as T;
+    }
     const fd = options.body instanceof FormData ? options.body : null;
     const rawFile = fd?.get('file') || fd?.get('photo');
     if (!(rawFile instanceof File)) {
       throw new Error('Pilih file gambar (JPG, PNG, atau WebP) terlebih dahulu.');
     }
     const url = await compressSchoolAsset(rawFile, field);
-    const fieldMap: Record<SchoolAssetMode, string> = {
-      logo: 'logo_url',
-      principal_photo: 'principal_photo_url',
-      principal_signature: 'principal_signature_url',
-    };
-    const labelMap: Record<SchoolAssetMode, string> = {
-      logo: 'logo lembaga',
-      principal_photo: 'foto kepala sekolah/madrasah',
-      principal_signature: 'tanda tangan kepala sekolah/madrasah',
-    };
     await updateDoc(doc(db, 'school_config', 'profile'), {
       [fieldMap[field]]: url,
       updatedAt: serverTimestamp(),

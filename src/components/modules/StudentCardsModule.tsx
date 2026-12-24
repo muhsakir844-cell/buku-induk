@@ -174,82 +174,134 @@ export function StudentCardsModule({
             <div key={st.id} className="print-break-inside-avoid flex justify-center">
               {!showBack ? (
                 /* FRONT SIDE — Standard CR80 ratio (approx 85.6 x 54 mm) */
-                <div className={`w-full max-w-[420px] aspect-[1.586/1] rounded-xl border ${th.border} ${th.bg} shadow-md overflow-hidden flex flex-col justify-between p-4 relative`}>
+                <div className={`w-full max-w-[420px] min-h-[268px] aspect-[1.586/1] rounded-xl border ${th.border} ${th.bg} shadow-md overflow-hidden flex flex-col justify-between p-3.5 relative`}>
                   {/* Header strip */}
-                  <div className="flex items-center gap-2.5 border-b border-current/15 pb-2">
-                    <div className="w-9 h-9 rounded-lg bg-white p-0.5 shrink-0">
+                  <div className="flex items-center gap-2.5 border-b border-current/15 pb-1.5 shrink-0">
+                    <div className="w-8 h-8 rounded-lg bg-white p-0.5 shrink-0">
                       <img src={school?.logo_url || DEFAULT_LOGO} alt="Logo" className="w-full h-full object-contain" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-[11px] font-bold tracking-wide leading-tight truncate">{school?.name || 'MTs Negeri 1 Nusantara'}</p>
-                      <p className={`text-[9px] leading-tight truncate ${th.sub}`}>
+                      <p className={`text-[8.5px] leading-tight truncate ${th.sub}`}>
                         Kartu Tanda Pelajar · NPSN {school?.npsn || '-'} · TA {activeYear?.year_name || '2025/2026'}
                       </p>
                     </div>
                   </div>
 
-                  {/* Body */}
-                  <div className="flex items-center gap-3.5 my-auto py-2">
+                  {/* Main Body: Photo + Info + QR */}
+                  <div className="flex items-start gap-2.5 pt-2">
                     <img
                       src={st.photo_url || (st.gender === 'L' ? DEFAULT_MALE_PHOTO : DEFAULT_FEMALE_PHOTO)}
                       alt={st.full_name}
                       referrerPolicy="no-referrer"
-                      className="w-[74px] h-[94px] object-cover rounded-lg border-2 border-white/80 shrink-0 bg-slate-200"
+                      className="w-[62px] h-[80px] object-cover rounded-lg border-2 border-white/85 shrink-0 bg-slate-200"
                     />
-                    <div className="flex-1 min-w-0 text-[10px] leading-snug space-y-1">
-                      <p className="text-sm font-bold leading-tight truncate">{st.full_name}</p>
+                    <div className="flex-1 min-w-0 text-[9.5px] leading-snug space-y-0.5">
+                      <p className="text-[12.5px] font-bold leading-tight truncate">{st.full_name}</p>
                       <div className="grid grid-cols-12 gap-x-1">
-                        <span className={`col-span-4 ${th.sub}`}>NIS / NISN</span>
-                        <span className="col-span-8 font-mono font-semibold tabular-nums truncate">{st.nis} / {st.nisn}</span>
+                        <span className={`col-span-4 ${th.sub}`}>NIS/NISN</span>
+                        <span className="col-span-8 font-mono font-semibold tabular-nums truncate">{st.nis}/{st.nisn || '-'}</span>
                         <span className={`col-span-4 ${th.sub}`}>Kelas</span>
-                        <span className="col-span-8 font-semibold">{st.rombel_name || '-'}</span>
+                        <span className="col-span-8 font-semibold truncate">{st.rombel_name || '-'}</span>
                         <span className={`col-span-4 ${th.sub}`}>TTL</span>
                         <span className="col-span-8 truncate">{st.birth_place || '-'}, {formatDateID(st.birth_date)}</span>
                         <span className={`col-span-4 ${th.sub}`}>Alamat</span>
-                        <span className="col-span-8 line-clamp-2">{st.address?.village || '-'}, {st.address?.district || '-'}</span>
+                        <span className="col-span-8 line-clamp-1">{st.address?.village || '-'}, {st.address?.district || '-'}</span>
                       </div>
                     </div>
-                    <div className="w-[68px] shrink-0 flex flex-col items-center gap-1">
-                      <div className="w-16 h-16 bg-white rounded-lg p-1 flex items-center justify-center">
+                    <div className="w-[56px] shrink-0 flex flex-col items-center gap-0.5">
+                      <div className="w-14 h-14 bg-white rounded-md p-0.5 flex items-center justify-center">
                         {qrInfo?.qr ? (
                           <img src={qrInfo.qr} alt="QR Identitas" className="w-full h-full object-contain" />
                         ) : (
-                          <QrCode className="w-8 h-8 text-[#0F2540]" />
+                          <QrCode className="w-7 h-7 text-[#0F2540]" />
                         )}
                       </div>
-                      <span className={`text-[7px] font-mono ${th.sub}`}>QR Digital</span>
+                      <span className={`text-[6.5px] font-mono ${th.sub}`}>QR Absen</span>
                     </div>
                   </div>
 
-                  {/* Footer bar */}
-                  <div className={`-mx-4 -mb-4 px-4 py-1.5 text-[9px] font-semibold flex items-center justify-between ${th.strip}`}>
-                    <span>{qrInfo?.card_number || `KTS-${st.nis}`}</span>
-                    <span>{school?.principal_name || 'Kepala Sekolah'}</span>
+                  {/* Signature & Stamp Section — positioned cleanly inside the card above footer */}
+                  <div className="flex items-end justify-between gap-2 py-1.5 mt-auto">
+                    <div className={`text-[8px] leading-tight ${th.sub} pb-0.5`}>
+                      <p className="font-semibold">Berlaku selama menjadi</p>
+                      <p>peserta didik aktif</p>
+                    </div>
+                    <div className="bg-white/95 text-[#0F2540] rounded-lg px-2.5 py-1 text-center shadow-sm min-w-[138px] max-w-[168px]">
+                      <p className="text-[7px] text-slate-600 leading-none truncate">
+                        {school?.principal_signature_text || 'Kepala Sekolah/Madrasah'},
+                      </p>
+                      <div className="relative h-8 w-28 mx-auto flex items-center justify-center my-0.5">
+                        {school?.school_stamp_url && (
+                          <img
+                            src={school.school_stamp_url}
+                            alt="Stempel Madrasah"
+                            className="h-9 w-9 object-contain opacity-85 mix-blend-multiply absolute left-1 -top-0.5 pointer-events-none"
+                          />
+                        )}
+                        {school?.principal_signature_url && (
+                          <img
+                            src={school.principal_signature_url}
+                            alt="Tanda Tangan Kepala"
+                            className="max-h-8 max-w-[88px] object-contain mix-blend-multiply relative z-10"
+                          />
+                        )}
+                      </div>
+                      <p className="text-[8px] font-bold underline leading-tight truncate">
+                        {school?.principal_name || 'Kepala Sekolah'}
+                      </p>
+                      {school?.principal_nip && (
+                        <p className="text-[6.5px] font-mono text-slate-500 leading-none truncate">
+                          NIP. {school.principal_nip}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Footer bar — clean card metadata only (no principal name here) */}
+                  <div className={`-mx-3.5 -mb-3.5 px-3.5 py-1 text-[8.5px] font-semibold flex items-center justify-between shrink-0 ${th.strip}`}>
+                    <span className="font-mono">{qrInfo?.card_number || `KP-${st.nis}`}</span>
+                    <span className="truncate max-w-[60%]">{school?.city || `TA ${activeYear?.year_name || '2025/2026'}`}</span>
                   </div>
                 </div>
               ) : (
                 /* BACK SIDE */
-                <div className={`w-full max-w-[420px] aspect-[1.586/1] rounded-xl border ${th.border} bg-white text-[#0F2540] shadow-md overflow-hidden flex flex-col justify-between p-5`}>
+                <div className={`w-full max-w-[420px] min-h-[268px] aspect-[1.586/1] rounded-xl border ${th.border} bg-white text-[#0F2540] shadow-md overflow-hidden flex flex-col justify-between p-4`}>
                   <div>
                     <p className="text-xs font-bold border-b border-slate-200 pb-1.5">Ketentuan Penggunaan Kartu Pelajar</p>
-                    <ol className="text-[10px] text-slate-600 list-decimal pl-4 mt-2.5 space-y-1.5 leading-relaxed">
+                    <ol className="text-[9.5px] text-slate-600 list-decimal pl-4 mt-2 space-y-1 leading-relaxed">
                       <li>Kartu ini merupakan identitas resmi peserta didik {school?.name}.</li>
                       <li>Wajib dibawa selama berada di lingkungan sekolah/madrasah.</li>
                       <li>Apabila kartu hilang atau rusak, segera laporkan ke bagian Tata Usaha.</li>
                       <li>Dilarang memindahtangankan atau menyalahgunakan kartu ini.</li>
                     </ol>
                   </div>
-                  <div className="flex items-end justify-between text-[9px] pt-3 border-t border-slate-100">
-                    <div className="text-slate-500 max-w-[55%]">
+                  <div className="flex items-end justify-between text-[9px] pt-2 border-t border-slate-100">
+                    <div className="text-slate-500 max-w-[52%] leading-snug">
                       <p className="font-semibold text-[#0F2540]">{school?.name}</p>
-                      <p>{school?.address}, {school?.city}</p>
+                      <p className="line-clamp-2">{school?.address}, {school?.city}</p>
                       <p>Telp: {school?.phone}</p>
                     </div>
-                    <div className="text-center">
-                      <p>Kepala Sekolah/Madrasah,</p>
-                      <div className="h-8" />
-                      <p className="font-bold underline">{school?.principal_name}</p>
-                      <p className="font-mono text-slate-500">NIP. {school?.principal_nip}</p>
+                    <div className="text-center min-w-[140px]">
+                      <p className="text-[8px] text-slate-600">{school?.principal_signature_text || 'Kepala Sekolah/Madrasah'},</p>
+                      <div className="relative h-12 w-32 mx-auto flex items-center justify-center">
+                        {school?.school_stamp_url && (
+                          <img
+                            src={school.school_stamp_url}
+                            alt="Stempel Madrasah"
+                            className="h-12 w-12 object-contain opacity-85 mix-blend-multiply absolute left-1 top-0 pointer-events-none"
+                          />
+                        )}
+                        {school?.principal_signature_url && (
+                          <img
+                            src={school.principal_signature_url}
+                            alt="Tanda Tangan Kepala"
+                            className="max-h-11 max-w-[100px] object-contain mix-blend-multiply relative z-10"
+                          />
+                        )}
+                      </div>
+                      <p className="font-bold underline leading-tight">{school?.principal_name}</p>
+                      <p className="font-mono text-[7.5px] text-slate-500">NIP. {school?.principal_nip || '-'}</p>
                     </div>
                   </div>
                 </div>

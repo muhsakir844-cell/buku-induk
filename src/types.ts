@@ -48,6 +48,7 @@ export interface SchoolProfile {
   letterhead_text: string;
   principal_signature_text: string;
   principal_signature_url: string;
+  school_stamp_url?: string;
   updated_at: string;
 }
 

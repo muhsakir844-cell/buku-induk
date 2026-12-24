@@ -145,7 +145,7 @@ function BukuIndukApp() {
       {activeModule === 'import-excel' && <ImportExcelModule />}
       {activeModule === 'tahun-ajaran' && <AcademicYearsModule onYearChanged={loadSessionContext} />}
       {activeModule === 'rombel' && <RombelModule />}
-      {activeModule === 'absensi' && <AttendanceModule />}
+      {activeModule === 'absensi' && <AttendanceModule school={school} />}
       {activeModule === 'kartu-siswa' && <StudentCardsModule school={school} activeYear={activeYear} />}
       {activeModule === 'pindahan' && <TransfersModule />}
       {activeModule === 'kenaikan-kelas' && <PromotionModule school={school} />}

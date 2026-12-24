@@ -146,7 +146,8 @@ service cloud.firestore {
         && isSafeImageField(data, 'principal_photo_url')
         && optStr(data, 'letterhead_text', 400)
         && optStr(data, 'principal_signature_text', 160)
-        && isSafeImageField(data, 'principal_signature_url');
+        && isSafeImageField(data, 'principal_signature_url')
+        && isSafeImageField(data, 'school_stamp_url');
     }
 
     function isValidAppSettings(data) {
@@ -387,7 +388,7 @@ service cloud.firestore {
           'id', 'name', 'level', 'npsn', 'nsm', 'status', 'address', 'village', 'district', 'city',
           'province', 'postal_code', 'phone', 'email', 'website', 'principal_name', 'principal_nip',
           'logo_url', 'principal_photo_url', 'letterhead_text', 'principal_signature_text',
-          'principal_signature_url', 'createdBy', 'createdAt', 'updatedAt'
+          'principal_signature_url', 'school_stamp_url', 'createdBy', 'createdAt', 'updatedAt'
         ])
         && incoming().updatedAt == request.time
         && isAdmin();
@@ -397,7 +398,7 @@ service cloud.firestore {
           'name', 'level', 'npsn', 'nsm', 'status', 'address', 'village', 'district', 'city',
           'province', 'postal_code', 'phone', 'email', 'website', 'principal_name', 'principal_nip',
           'logo_url', 'principal_photo_url', 'letterhead_text', 'principal_signature_text',
-          'principal_signature_url', 'updatedAt'
+          'principal_signature_url', 'school_stamp_url', 'updatedAt'
         ])
         && isAdmin();
       allow delete: if false;

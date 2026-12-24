@@ -14,11 +14,16 @@ import {
   SwitchCamera,
   Volume2,
   VolumeX,
+  MessageCircle,
+  Clock,
+  Copy,
+  X,
 } from 'lucide-react';
 import { Html5Qrcode } from 'html5-qrcode';
 import { apiDownload, apiFetch } from '../../lib/api';
 import { DEFAULT_FEMALE_PHOTO, DEFAULT_MALE_PHOTO, statusColorText } from '../../lib/format';
-import type { AttendanceSession, AttendanceStatus, Rombel } from '../../types';
+import { buildAttendanceWaMessage, buildWaLink, formatIndoDateFull, isLateNote, normalizeIndonesianPhone } from '../../lib/whatsapp';
+import type { AttendanceSession, AttendanceStatus, Rombel, SchoolProfile } from '../../types';
 import { useToast } from '../ui/ToastProvider';
 
 interface DailyRow {
@@ -30,6 +35,11 @@ interface DailyRow {
   status: AttendanceStatus;
   notes: string;
   saved: boolean;
+  parent_phone?: string;
+  parent_name?: string;
+  father_phone?: string;
+  mother_phone?: string;
+  guardian_phone?: string;
 }
 
 interface RecapRow {
@@ -42,7 +52,10 @@ interface RecapRow {
   izin: number;
   alpa: number;
   total: number;
-  persentase: number;
+  persentase?: number;
+  percentage?: number;
+  parent_phone?: string;
+  parent_name?: string;
 }
 
 interface ScanResult {
@@ -50,6 +63,9 @@ interface ScanResult {
   message: string;
   error?: boolean;
   scannedAt: string;
+  is_late?: boolean;
+  late_minutes?: number;
+  notes?: string;
   student?: {
     id: number;
     nis: string;
@@ -58,6 +74,11 @@ interface ScanResult {
     gender: 'L' | 'P';
     photo_url: string;
     rombel_name: string;
+    parent_phone?: string;
+    parent_name?: string;
+    father_phone?: string;
+    mother_phone?: string;
+    guardian_phone?: string;
   };
   record?: {
     status: AttendanceStatus;
@@ -127,7 +148,7 @@ function playBeep(kind: 'ok' | 'dup' | 'err', enabled = true) {
   }
 }
 
-export function AttendanceModule() {
+export function AttendanceModule({ school }: { school?: SchoolProfile | null }) {
   const { notify } = useToast();
   const [tab, setTab] = useState<'input' | 'scan' | 'rekap'>('input');
   const [rombels, setRombels] = useState<Rombel[]>([]);
@@ -137,11 +158,34 @@ export function AttendanceModule() {
   const [sessionId, setSessionId] = useState<string>('1');
   const [dateStr, setDateStr] = useState(new Date().toISOString().slice(0, 10));
   const [monthStr, setMonthStr] = useState(new Date().toISOString().slice(0, 7));
+  const [lateCutoff, setLateCutoff] = useState<string>(() => {
+    try {
+      return localStorage.getItem('bid_late_cutoff') || '07:15';
+    } catch {
+      return '07:15';
+    }
+  });
 
   const [rows, setRows] = useState<DailyRow[]>([]);
   const [recap, setRecap] = useState<RecapRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // WhatsApp modals
+  const [waModalOpen, setWaModalOpen] = useState(false);
+  const [waFilter, setWaFilter] = useState<'all' | 'alert' | 'hadir'>('alert');
+  const [manualWaTarget, setManualWaTarget] = useState<{
+    studentName: string;
+    nis: string;
+    rombelName: string;
+    status: AttendanceStatus;
+    notes?: string;
+    scannedAt?: string;
+    isLate?: boolean;
+    lateMinutes?: number;
+    phone: string;
+    parentName?: string;
+  } | null>(null);
 
   // Scan state
   const [scanMode, setScanMode] = useState<'camera' | 'usb'>('usb');
@@ -158,6 +202,50 @@ export function AttendanceModule() {
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const lastCodeCooldownRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('bid_late_cutoff', lateCutoff);
+    } catch {
+      // ignore storage errors
+    }
+  }, [lateCutoff]);
+
+  const activeRombelName = rombels.find((r) => String(r.id) === rombelId)?.rombel_name || '-';
+  const activeSessionName = sessions.find((s) => String(s.id) === sessionId)?.session_name || '';
+
+  const getStudentWaLink = (params: {
+    studentName: string;
+    nis?: string;
+    rombelName?: string;
+    status: AttendanceStatus;
+    notes?: string;
+    scannedAt?: string;
+    isLate?: boolean;
+    lateMinutes?: number;
+    phone?: string;
+    parentName?: string;
+  }) => {
+    const msg = buildAttendanceWaMessage({
+      schoolName: school?.name,
+      studentName: params.studentName,
+      nis: params.nis,
+      rombelName: params.rombelName || activeRombelName,
+      dateStr,
+      sessionName: activeSessionName,
+      status: params.status,
+      scannedAt: params.scannedAt,
+      notes: params.notes,
+      isLate: params.isLate,
+      lateMinutes: params.lateMinutes,
+      parentName: params.parentName,
+    });
+    return {
+      url: buildWaLink(params.phone || '', msg),
+      msg,
+      hasValidPhone: Boolean(normalizeIndonesianPhone(params.phone)),
+    };
+  };
 
   useEffect(() => {
     apiFetch<{ rombels: Rombel[]; sessions: AttendanceSession[] }>('/api/meta/classes-rombels').then((res) => {
@@ -253,6 +341,7 @@ export function AttendanceModule() {
             attendance_date: dateStr,
             session_id: Number(sessionId),
             status: scanStatus,
+            late_cutoff: lateCutoff,
           }),
         });
         setLastScan(res);
@@ -283,7 +372,7 @@ export function AttendanceModule() {
         }
       }
     },
-    [dateStr, sessionId, scanStatus, scanMode, soundEnabled, notify]
+    [dateStr, sessionId, scanStatus, scanMode, soundEnabled, lateCutoff, notify]
   );
 
   const startCamera = async (overrideFacing?: 'environment' | 'user') => {
@@ -354,8 +443,72 @@ export function AttendanceModule() {
     setRows((prev) => prev.map((r) => (r.student_id === studentId ? { ...r, ...patch } : r)));
   };
 
+  const toggleRowLate = (studentId: number) => {
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r.student_id !== studentId) return r;
+        const currentlyLate = isLateNote(r.notes);
+        if (currentlyLate) {
+          return {
+            ...r,
+            notes: r.notes
+              .replace(/\s*[·•-]?\s*terlambat[^·•]*/gi, '')
+              .trim(),
+          };
+        }
+        const cleanNote = r.notes.trim();
+        return {
+          ...r,
+          status: 'Hadir',
+          notes: cleanNote ? `${cleanNote} · Terlambat` : 'Terlambat',
+        };
+      })
+    );
+  };
+
   const markAllPresent = () => {
     setRows((prev) => prev.map((r) => ({ ...r, status: 'Hadir', notes: '' })));
+  };
+
+  const copyGroupWaSummary = async () => {
+    const lateRows = rows.filter((r) => r.status === 'Hadir' && isLateNote(r.notes));
+    const sakitRows = rows.filter((r) => r.status === 'Sakit');
+    const izinRows = rows.filter((r) => r.status === 'Izin');
+    const alpaRows = rows.filter((r) => r.status === 'Alpa');
+    const hadirTepat = rows.filter((r) => r.status === 'Hadir' && !isLateNote(r.notes)).length;
+
+    const lines = [
+      `*Laporan Absensi ${school?.name || 'Sekolah/Madrasah'}*`,
+      `Kelas/Rombel: ${activeRombelName}`,
+      `Tanggal: ${formatIndoDateFull(dateStr)}${activeSessionName ? ` (${activeSessionName})` : ''}`,
+      ``,
+      `Ringkasan:`,
+      `• Hadir Tepat Waktu: ${hadirTepat}`,
+      `• Hadir Terlambat: ${lateRows.length}`,
+      `• Sakit: ${sakitRows.length}`,
+      `• Izin: ${izinRows.length}`,
+      `• Alpa: ${alpaRows.length}`,
+    ];
+    if (lateRows.length) {
+      lines.push('', '*Siswa Terlambat:*', ...lateRows.map((r) => `- ${r.full_name}${r.notes ? ` (${r.notes})` : ''}`));
+    }
+    if (sakitRows.length) {
+      lines.push('', '*Sakit:*', ...sakitRows.map((r) => `- ${r.full_name}`));
+    }
+    if (izinRows.length) {
+      lines.push('', '*Izin:*', ...izinRows.map((r) => `- ${r.full_name}`));
+    }
+    if (alpaRows.length) {
+      lines.push('', '*Alpa (Tanpa Keterangan):*', ...alpaRows.map((r) => `- ${r.full_name}`));
+    }
+    lines.push('', 'Terima kasih atas perhatian Bapak/Ibu Orang Tua/Wali.');
+
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      notify('success', 'Rekap WA Disalin', 'Silakan tempel (paste) ke grup WhatsApp kelas.');
+    } catch {
+      notify('error', 'Gagal Menyalin', 'Browser tidak mengizinkan salin otomatis.');
+    }
   };
 
   const handleSaveBulk = async () => {
@@ -461,20 +614,42 @@ export function AttendanceModule() {
           )}
 
           {tab === 'scan' && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Status Otomatis</label>
-              <select value={scanStatus} onChange={(e) => setScanStatus(e.target.value as AttendanceStatus)} className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
-                <option value="Hadir">Hadir</option>
-                <option value="Izin">Izin</option>
-                <option value="Sakit">Sakit</option>
-              </select>
-            </div>
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Status Otomatis</label>
+                <select value={scanStatus} onChange={(e) => setScanStatus(e.target.value as AttendanceStatus)} className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+                  <option value="Hadir">Hadir</option>
+                  <option value="Izin">Izin</option>
+                  <option value="Sakit">Sakit</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5 text-amber-600" /> Batas Masuk (Terlambat)
+                </label>
+                <input
+                  type="time"
+                  value={lateCutoff}
+                  onChange={(e) => setLateCutoff(e.target.value)}
+                  className="px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
+            </>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {tab === 'input' && (
             <>
+              <button
+                type="button"
+                onClick={() => setWaModalOpen(true)}
+                disabled={rows.length === 0}
+                className="px-3 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>Kirim WA Orang Tua</span>
+              </button>
               <button
                 type="button"
                 onClick={markAllPresent}
@@ -696,38 +871,108 @@ export function AttendanceModule() {
                   </div>
                 </div>
               ) : (
-                <div
-                  className={`rounded-lg border p-4 flex items-center gap-4 ${
-                    lastScan.duplicate ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50'
-                  }`}
-                >
-                  {lastScan.student && (
-                    <img
-                      src={lastScan.student.photo_url || (lastScan.student.gender === 'L' ? DEFAULT_MALE_PHOTO : DEFAULT_FEMALE_PHOTO)}
-                      alt={lastScan.student.full_name}
-                      referrerPolicy="no-referrer"
-                      className="w-16 h-20 object-cover rounded-lg border border-white shrink-0"
-                    />
-                  )}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 text-xs font-bold">
-                      {lastScan.duplicate ? (
-                        <span className="inline-flex items-center gap-1 text-amber-800">
-                          <AlertTriangle className="w-4 h-4" /> Sudah Tercatat Sebelumnya
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-emerald-800">
-                          <CheckCircle2 className="w-4 h-4" /> Berhasil Dicatat {lastScan.record?.status}
-                        </span>
+                (() => {
+                  const st = lastScan.student;
+                  const statusVal = lastScan.record?.status || 'Hadir';
+                  const isLate = Boolean(lastScan.is_late) || isLateNote(lastScan.notes);
+                  const waInfo = getStudentWaLink({
+                    studentName: st?.full_name || 'Siswa',
+                    nis: st?.nis,
+                    rombelName: st?.rombel_name,
+                    status: statusVal,
+                    notes: lastScan.notes,
+                    scannedAt: lastScan.scannedAt,
+                    isLate,
+                    lateMinutes: lastScan.late_minutes,
+                    phone: st?.parent_phone,
+                    parentName: st?.parent_name,
+                  });
+                  return (
+                    <div
+                      className={`rounded-lg border p-4 space-y-3 ${
+                        lastScan.duplicate
+                          ? 'border-amber-200 bg-amber-50'
+                          : isLate
+                            ? 'border-amber-300 bg-amber-50'
+                            : 'border-emerald-200 bg-emerald-50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-4">
+                        {st && (
+                          <img
+                            src={st.photo_url || (st.gender === 'L' ? DEFAULT_MALE_PHOTO : DEFAULT_FEMALE_PHOTO)}
+                            alt={st.full_name}
+                            referrerPolicy="no-referrer"
+                            className="w-16 h-20 object-cover rounded-lg border border-white shrink-0"
+                          />
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
+                            {lastScan.duplicate ? (
+                              <span className="inline-flex items-center gap-1 text-amber-800">
+                                <AlertTriangle className="w-4 h-4" /> Sudah Tercatat Sebelumnya
+                              </span>
+                            ) : isLate ? (
+                              <span className="inline-flex items-center gap-1 text-amber-800">
+                                <Clock className="w-4 h-4" /> Terlambat {lastScan.late_minutes ? `${lastScan.late_minutes} menit` : ''}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-emerald-800">
+                                <CheckCircle2 className="w-4 h-4" /> {statusVal} Tepat Waktu
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-base font-bold text-[#0F2540] truncate mt-1">{st?.full_name}</p>
+                          <p className="text-xs font-mono text-slate-600">
+                            NIS {st?.nis} · Rombel {st?.rombel_name}
+                          </p>
+                          <p className="text-[11px] text-slate-500 mt-1">
+                            Waktu scan: {lastScan.scannedAt} WIB
+                            {st?.parent_phone ? ` · WA Ortu: ${st.parent_phone}` : ' · No. WA belum diisi'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {st && (
+                        <div className="pt-2 border-t border-black/5 flex flex-wrap items-center gap-2">
+                          {waInfo.hasValidPhone ? (
+                            <a
+                              href={waInfo.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex-1 min-w-[180px] py-2 px-3 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              <MessageCircle className="w-4 h-4" />
+                              <span>Kirim WA ke Orang Tua</span>
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setManualWaTarget({
+                                  studentName: st.full_name,
+                                  nis: st.nis,
+                                  rombelName: st.rombel_name,
+                                  status: statusVal,
+                                  notes: lastScan.notes,
+                                  scannedAt: lastScan.scannedAt,
+                                  isLate,
+                                  lateMinutes: lastScan.late_minutes,
+                                  phone: '',
+                                  parentName: st.parent_name,
+                                })
+                              }
+                              className="flex-1 min-w-[180px] py-2 px-3 text-xs font-semibold text-emerald-800 bg-white border border-emerald-300 hover:bg-emerald-50 rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <MessageCircle className="w-4 h-4" />
+                              <span>Input No. WA & Kirim</span>
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
-                    <p className="text-base font-bold text-[#0F2540] truncate mt-1">{lastScan.student?.full_name}</p>
-                    <p className="text-xs font-mono text-slate-600">
-                      NIS {lastScan.student?.nis} · Rombel {lastScan.student?.rombel_name}
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-1">Waktu scan: {lastScan.scannedAt}</p>
-                  </div>
-                </div>
+                  );
+                })()
               )}
             </div>
 
@@ -737,26 +982,83 @@ export function AttendanceModule() {
                 <h3 className="text-sm font-bold text-[#0F2540]">Daftar Scan Sesi Ini</h3>
                 <span className="text-xs font-mono tabular-nums text-slate-500">{scanFeed.length} scan</span>
               </div>
-              <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
+              <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
                 {scanFeed.length === 0 ? (
                   <p className="px-5 py-6 text-xs text-slate-500 text-center">Riwayat scan akan muncul otomatis di sini.</p>
                 ) : (
-                  scanFeed.map((item, i) => (
-                    <div key={`${item.student?.id}-${i}`} className="px-5 py-2.5 flex items-center justify-between gap-3 text-xs">
-                      <div className="min-w-0">
-                        <p className="font-semibold text-[#0F2540] truncate">{item.student?.full_name}</p>
-                        <p className="text-[11px] font-mono text-slate-500">
-                          {item.student?.nis} · {item.student?.rombel_name}
-                        </p>
+                  scanFeed.map((item, i) => {
+                    const st = item.student;
+                    const itemLate = Boolean(item.is_late) || isLateNote(item.notes);
+                    const waInfo = st
+                      ? getStudentWaLink({
+                          studentName: st.full_name,
+                          nis: st.nis,
+                          rombelName: st.rombel_name,
+                          status: item.record?.status || 'Hadir',
+                          notes: item.notes,
+                          scannedAt: item.scannedAt,
+                          isLate: itemLate,
+                          lateMinutes: item.late_minutes,
+                          phone: st.parent_phone,
+                          parentName: st.parent_name,
+                        })
+                      : null;
+                    return (
+                      <div key={`${st?.id}-${i}`} className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0 flex-1">
+                          <p className="font-semibold text-[#0F2540] truncate">{st?.full_name}</p>
+                          <p className="text-[11px] font-mono text-slate-500 truncate">
+                            {st?.nis} · {st?.rombel_name} · {item.scannedAt}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={`font-semibold text-[11px] ${
+                              item.duplicate
+                                ? 'text-amber-700'
+                                : itemLate
+                                  ? 'text-amber-700'
+                                  : 'text-emerald-700'
+                            }`}
+                          >
+                            {item.duplicate ? 'Duplikat' : itemLate ? 'Terlambat' : item.record?.status}
+                          </span>
+                          {st && waInfo?.hasValidPhone ? (
+                            <a
+                              href={waInfo.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={`Kirim WA ke ${st.parent_phone}`}
+                              className="px-2 py-1 text-[11px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-md inline-flex items-center gap-1"
+                            >
+                              <MessageCircle className="w-3 h-3" /> WA
+                            </a>
+                          ) : st ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setManualWaTarget({
+                                  studentName: st.full_name,
+                                  nis: st.nis,
+                                  rombelName: st.rombel_name,
+                                  status: item.record?.status || 'Hadir',
+                                  notes: item.notes,
+                                  scannedAt: item.scannedAt,
+                                  isLate: itemLate,
+                                  lateMinutes: item.late_minutes,
+                                  phone: '',
+                                  parentName: st.parent_name,
+                                })
+                              }
+                              className="px-2 py-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-md inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <MessageCircle className="w-3 h-3" /> WA
+                            </button>
+                          ) : null}
+                        </div>
                       </div>
-                      <div className="text-right shrink-0">
-                        <p className={item.duplicate ? 'text-amber-700 font-semibold' : 'text-emerald-700 font-semibold'}>
-                          {item.duplicate ? 'Duplikat' : item.record?.status}
-                        </p>
-                        <p className="text-[11px] font-mono text-slate-400">{item.scannedAt}</p>
-                      </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -777,60 +1079,126 @@ export function AttendanceModule() {
                     <th className="px-4 py-3 font-semibold">Nama Siswa</th>
                     <th className="px-4 py-3 font-semibold">Status Kehadiran</th>
                     <th className="px-4 py-3 font-semibold">Keterangan</th>
+                    <th className="no-print px-4 py-3 font-semibold text-right w-24">WA Ortu</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {loading ? (
-                    <tr><td colSpan={5} className="p-6 text-center text-sm text-slate-500">Memuat daftar siswa...</td></tr>
+                    <tr><td colSpan={6} className="p-6 text-center text-sm text-slate-500">Memuat daftar siswa...</td></tr>
                   ) : rows.length === 0 ? (
-                    <tr><td colSpan={5} className="p-8 text-center text-sm text-slate-500">Belum ada siswa aktif di rombel ini.</td></tr>
+                    <tr><td colSpan={6} className="p-8 text-center text-sm text-slate-500">Belum ada siswa aktif di rombel ini.</td></tr>
                   ) : (
-                    rows.map((r, idx) => (
-                      <tr key={r.student_id} className="hover:bg-slate-50/60">
-                        <td className="px-4 py-3 font-mono text-xs tabular-nums text-slate-500">{idx + 1}</td>
-                        <td className="px-4 py-3 font-mono text-xs tabular-nums text-slate-700">{r.nis}</td>
-                        <td className="px-4 py-3">
-                          <p className="font-semibold text-[#0F2540] text-sm">{r.full_name}</p>
-                          <p className="text-[11px] text-slate-500">{r.gender === 'L' ? 'Laki-laki' : 'Perempuan'} {r.saved ? '· Tersimpan' : ''}</p>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex flex-wrap items-center gap-1">
-                            {(['Hadir', 'Sakit', 'Izin', 'Alpa'] as AttendanceStatus[]).map((st) => {
-                              const active = r.status === st;
-                              const activeCls =
-                                st === 'Hadir'
-                                  ? 'bg-emerald-600 text-white border-emerald-600'
-                                  : st === 'Sakit'
-                                    ? 'bg-amber-500 text-white border-amber-500'
-                                    : st === 'Izin'
-                                      ? 'bg-sky-600 text-white border-sky-600'
-                                      : 'bg-rose-600 text-white border-rose-600';
-                              return (
+                    rows.map((r, idx) => {
+                      const rowLate = r.status === 'Hadir' && isLateNote(r.notes);
+                      const waInfo = getStudentWaLink({
+                        studentName: r.full_name,
+                        nis: r.nis,
+                        rombelName: activeRombelName,
+                        status: r.status,
+                        notes: r.notes,
+                        isLate: rowLate,
+                        phone: r.parent_phone,
+                        parentName: r.parent_name,
+                      });
+                      return (
+                        <tr key={r.student_id} className="hover:bg-slate-50/60">
+                          <td className="px-4 py-3 font-mono text-xs tabular-nums text-slate-500">{idx + 1}</td>
+                          <td className="px-4 py-3 font-mono text-xs tabular-nums text-slate-700">{r.nis}</td>
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-[#0F2540] text-sm">{r.full_name}</p>
+                            <p className="text-[11px] text-slate-500">
+                              {r.gender === 'L' ? 'Laki-laki' : 'Perempuan'} {r.saved ? '· Tersimpan' : ''}
+                              {r.parent_phone ? ` · ${r.parent_phone}` : ''}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-wrap items-center gap-1">
+                              {(['Hadir', 'Sakit', 'Izin', 'Alpa'] as AttendanceStatus[]).map((st) => {
+                                const active = r.status === st;
+                                const activeCls =
+                                  st === 'Hadir'
+                                    ? 'bg-emerald-600 text-white border-emerald-600'
+                                    : st === 'Sakit'
+                                      ? 'bg-amber-500 text-white border-amber-500'
+                                      : st === 'Izin'
+                                        ? 'bg-sky-600 text-white border-sky-600'
+                                        : 'bg-rose-600 text-white border-rose-600';
+                                return (
+                                  <button
+                                    key={st}
+                                    type="button"
+                                    onClick={() => updateRow(r.student_id, { status: st })}
+                                    className={`px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors cursor-pointer ${
+                                      active ? activeCls : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                                    }`}
+                                  >
+                                    {st}
+                                  </button>
+                                );
+                              })}
+                              {r.status === 'Hadir' && (
                                 <button
-                                  key={st}
                                   type="button"
-                                  onClick={() => updateRow(r.student_id, { status: st })}
-                                  className={`px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors cursor-pointer ${
-                                    active ? activeCls : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                                  onClick={() => toggleRowLate(r.student_id)}
+                                  className={`px-2 py-1 text-xs font-semibold rounded-md border transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                                    rowLate
+                                      ? 'bg-amber-500 text-white border-amber-500'
+                                      : 'bg-white text-amber-700 border-amber-200 hover:bg-amber-50'
                                   }`}
                                 >
-                                  {st}
+                                  <Clock className="w-3 h-3" />
+                                  Terlambat
                                 </button>
-                              );
-                            })}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <input
-                            type="text"
-                            value={r.notes}
-                            onChange={(e) => updateRow(r.student_id, { notes: e.target.value })}
-                            placeholder="Catatan opsional"
-                            className="w-full min-w-[160px] px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
-                          />
-                        </td>
-                      </tr>
-                    ))
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <input
+                              type="text"
+                              value={r.notes}
+                              onChange={(e) => updateRow(r.student_id, { notes: e.target.value })}
+                              placeholder="Catatan opsional"
+                              className="w-full min-w-[150px] px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-600"
+                            />
+                          </td>
+                          <td className="no-print px-4 py-3 text-right">
+                            {waInfo.hasValidPhone ? (
+                              <a
+                                href={waInfo.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={`Kirim WA ke ${r.parent_phone}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors whitespace-nowrap"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                <span>WA</span>
+                              </a>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setManualWaTarget({
+                                    studentName: r.full_name,
+                                    nis: r.nis,
+                                    rombelName: activeRombelName,
+                                    status: r.status,
+                                    notes: r.notes,
+                                    isLate: rowLate,
+                                    phone: '',
+                                    parentName: r.parent_name,
+                                  })
+                                }
+                                title="Nomor WA belum ada, klik untuk mengisi manual"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg cursor-pointer whitespace-nowrap"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                <span>WA</span>
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -860,13 +1228,205 @@ export function AttendanceModule() {
                       <td className={`px-4 py-2.5 text-right font-mono tabular-nums ${statusColorText('Sakit')}`}>{r.sakit}</td>
                       <td className={`px-4 py-2.5 text-right font-mono tabular-nums ${statusColorText('Izin')}`}>{r.izin}</td>
                       <td className={`px-4 py-2.5 text-right font-mono tabular-nums ${statusColorText('Alpa')}`}>{r.alpa}</td>
-                      <td className="px-4 py-2.5 text-right font-mono font-bold tabular-nums text-[#0F2540]">{r.persentase}%</td>
+                      <td className="px-4 py-2.5 text-right font-mono font-bold tabular-nums text-[#0F2540]">{r.persentase ?? r.percentage ?? 0}%</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Batch WhatsApp Modal */}
+      {waModalOpen && (
+        <div className="no-print fixed inset-0 z-[105] flex items-center justify-center bg-slate-950/50 p-4">
+          <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-[#0F2540]">Kirim Hasil Absensi via WhatsApp</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Rombel {activeRombelName} · {formatIndoDateFull(dateStr)}
+                </p>
+              </div>
+              <button type="button" onClick={() => setWaModalOpen(false)} className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg cursor-pointer" aria-label="Tutup">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="px-5 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
+              <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setWaFilter('alert')}
+                  className={`px-3 py-1 text-xs font-semibold rounded-md cursor-pointer ${waFilter === 'alert' ? 'bg-white text-[#0F2540] shadow-sm' : 'text-slate-600'}`}
+                >
+                  Terlambat / Tidak Hadir ({rows.filter((r) => r.status !== 'Hadir' || isLateNote(r.notes)).length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWaFilter('all')}
+                  className={`px-3 py-1 text-xs font-semibold rounded-md cursor-pointer ${waFilter === 'all' ? 'bg-white text-[#0F2540] shadow-sm' : 'text-slate-600'}`}
+                >
+                  Semua ({rows.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWaFilter('hadir')}
+                  className={`px-3 py-1 text-xs font-semibold rounded-md cursor-pointer ${waFilter === 'hadir' ? 'bg-white text-[#0F2540] shadow-sm' : 'text-slate-600'}`}
+                >
+                  Hadir ({rows.filter((r) => r.status === 'Hadir' && !isLateNote(r.notes)).length})
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={copyGroupWaSummary}
+                className="px-3 py-1.5 text-xs font-semibold text-[#0F2540] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" /> Salin Rekap Grup
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+              {rows
+                .filter((r) => {
+                  const late = r.status === 'Hadir' && isLateNote(r.notes);
+                  if (waFilter === 'alert') return r.status !== 'Hadir' || late;
+                  if (waFilter === 'hadir') return r.status === 'Hadir' && !late;
+                  return true;
+                })
+                .map((r) => {
+                  const late = r.status === 'Hadir' && isLateNote(r.notes);
+                  const waInfo = getStudentWaLink({
+                    studentName: r.full_name,
+                    nis: r.nis,
+                    rombelName: activeRombelName,
+                    status: r.status,
+                    notes: r.notes,
+                    isLate: late,
+                    phone: r.parent_phone,
+                    parentName: r.parent_name,
+                  });
+                  return (
+                    <div key={r.student_id} className="px-5 py-3 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#0F2540] truncate">{r.full_name}</p>
+                        <p className="text-xs text-slate-500">
+                          <span className={late ? 'text-amber-700 font-semibold' : r.status === 'Hadir' ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-semibold'}>
+                            {late ? 'Hadir (Terlambat)' : r.status}
+                          </span>
+                          {' · '}
+                          <span className="font-mono">{r.parent_phone || 'No. WA belum diisi'}</span>
+                        </p>
+                      </div>
+                      {waInfo.hasValidPhone ? (
+                        <a
+                          href={waInfo.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg inline-flex items-center gap-1.5 shrink-0"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" /> Kirim WA
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setManualWaTarget({
+                              studentName: r.full_name,
+                              nis: r.nis,
+                              rombelName: activeRombelName,
+                              status: r.status,
+                              notes: r.notes,
+                              isLate: late,
+                              phone: '',
+                              parentName: r.parent_name,
+                            })
+                          }
+                          className="px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" /> Isi No. WA
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              {rows.filter((r) => {
+                const late = r.status === 'Hadir' && isLateNote(r.notes);
+                if (waFilter === 'alert') return r.status !== 'Hadir' || late;
+                if (waFilter === 'hadir') return r.status === 'Hadir' && !late;
+                return true;
+              }).length === 0 && (
+                <p className="px-5 py-8 text-center text-sm text-slate-500">
+                  Tidak ada siswa pada filter ini.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Manual Phone Entry Modal */}
+      {manualWaTarget && (
+        <div className="no-print fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/50 p-4">
+          <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-md w-full p-5 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-[#0F2540]">Kirim WA Orang Tua / Wali</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  No. HP orang tua untuk <strong>{manualWaTarget.studentName}</strong> belum tercatat di Data Siswa. Masukkan nomor WA sementara di bawah ini.
+                </p>
+              </div>
+              <button type="button" onClick={() => setManualWaTarget(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Nomor WhatsApp Orang Tua / Wali</label>
+              <input
+                type="tel"
+                autoFocus
+                value={manualWaTarget.phone}
+                onChange={(e) => setManualWaTarget({ ...manualWaTarget, phone: e.target.value })}
+                placeholder="Contoh: 081234567890"
+                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+            {(() => {
+              const info = getStudentWaLink(manualWaTarget);
+              return (
+                <>
+                  <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 max-h-36 overflow-y-auto">
+                    <p className="text-[11px] text-slate-600 whitespace-pre-line">{info.msg}</p>
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setManualWaTarget(null)}
+                      className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                    {info.hasValidPhone ? (
+                      <a
+                        href={info.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => setManualWaTarget(null)}
+                        className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg inline-flex items-center gap-1.5"
+                      >
+                        <MessageCircle className="w-4 h-4" /> Buka WhatsApp
+                      </a>
+                    ) : (
+                      <span className="px-4 py-2 text-xs font-semibold text-slate-400 bg-slate-100 rounded-lg inline-flex items-center gap-1.5">
+                        <MessageCircle className="w-4 h-4" /> Masukkan nomor valid
+                      </span>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
+          </div>
         </div>
       )}
     </div>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Save, Upload } from 'lucide-react';
+import { Save, Trash2, Upload } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { DEFAULT_LOGO, DEFAULT_PRINCIPAL_PHOTO } from '../../lib/format';
 import type { ApplicationSettings, PublicUser, SchoolProfile } from '../../types';
@@ -17,7 +17,7 @@ export function SchoolSettingsModule({
   const [profile, setProfile] = useState<SchoolProfile | null>(null);
   const [settings, setSettings] = useState<ApplicationSettings | null>(null);
   const [saving, setSaving] = useState(false);
-  const [uploadingField, setUploadingField] = useState<'logo' | 'principal_photo' | 'principal_signature' | null>(null);
+  const [uploadingField, setUploadingField] = useState<'logo' | 'principal_photo' | 'principal_signature' | 'school_stamp' | null>(null);
 
   const load = async () => {
     const sp = await apiFetch<SchoolProfile>('/api/school-profile');
@@ -56,7 +56,7 @@ export function SchoolSettingsModule({
     }
   };
 
-  const handleUploadAsset = async (field: 'logo' | 'principal_photo' | 'principal_signature', file: File) => {
+  const handleUploadAsset = async (field: 'logo' | 'principal_photo' | 'principal_signature' | 'school_stamp', file: File) => {
     setUploadingField(field);
     const fd = new FormData();
     fd.append('file', file);
@@ -69,12 +69,31 @@ export function SchoolSettingsModule({
         if (!p) return p;
         if (field === 'logo') return { ...p, logo_url: res.url };
         if (field === 'principal_photo') return { ...p, principal_photo_url: res.url };
-        return { ...p, principal_signature_url: res.url };
+        if (field === 'principal_signature') return { ...p, principal_signature_url: res.url };
+        return { ...p, school_stamp_url: res.url };
       });
       notify('success', 'Aset Diperbarui', 'Gambar resmi lembaga berhasil diunggah.');
       onUpdated();
     } catch (err) {
       notify('error', 'Gagal Upload', err instanceof Error ? err.message : '');
+    } finally {
+      setUploadingField(null);
+    }
+  };
+
+  const handleRemoveAsset = async (field: 'principal_signature' | 'school_stamp') => {
+    setUploadingField(field);
+    try {
+      await apiFetch(`/api/school-profile/upload/${field}`, { method: 'DELETE' });
+      setProfile((p) => {
+        if (!p) return p;
+        if (field === 'principal_signature') return { ...p, principal_signature_url: '' };
+        return { ...p, school_stamp_url: '' };
+      });
+      notify('success', 'Aset Dihapus', field === 'principal_signature' ? 'Tanda tangan kepala sekolah dihapus.' : 'Stempel madrasah dihapus.');
+      onUpdated();
+    } catch (err) {
+      notify('error', 'Gagal Menghapus', err instanceof Error ? err.message : '');
     } finally {
       setUploadingField(null);
     }
@@ -153,6 +172,125 @@ export function SchoolSettingsModule({
             </label>
           </div>
         </div>
+
+        {/* Tanda Tangan Kepala Sekolah */}
+        <div className="flex items-center gap-4">
+          <div className="w-24 h-20 rounded-lg border border-dashed border-slate-300 bg-white flex items-center justify-center p-1.5 shrink-0 overflow-hidden">
+            {profile.principal_signature_url ? (
+              <img
+                src={profile.principal_signature_url}
+                alt="Tanda Tangan Kepala Sekolah"
+                className="max-w-full max-h-full object-contain"
+              />
+            ) : (
+              <span className="text-[10px] text-slate-400 text-center leading-tight">Belum ada TTD</span>
+            )}
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-[#0F2540]">Tanda Tangan Kepala</p>
+            <p className="text-xs text-slate-500 mt-0.5">Disarankan PNG transparan. Tampil di Kartu Siswa & laporan.</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <label className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0F2540] bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer ${uploadingField === 'principal_signature' ? 'opacity-60 pointer-events-none' : ''}`}>
+                <Upload className="w-3.5 h-3.5" /> {uploadingField === 'principal_signature' ? 'Mengunggah...' : 'Upload TTD'}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) handleUploadAsset('principal_signature', file);
+                  }}
+                />
+              </label>
+              {profile.principal_signature_url && (
+                <button
+                  type="button"
+                  disabled={uploadingField === 'principal_signature'}
+                  onClick={() => handleRemoveAsset('principal_signature')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Hapus
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Stempel Madrasah / Sekolah */}
+        <div className="flex items-center gap-4">
+          <div className="w-20 h-20 rounded-lg border border-dashed border-slate-300 bg-white flex items-center justify-center p-1.5 shrink-0 overflow-hidden">
+            {profile.school_stamp_url ? (
+              <img
+                src={profile.school_stamp_url}
+                alt="Stempel Madrasah"
+                className="max-w-full max-h-full object-contain"
+              />
+            ) : (
+              <span className="text-[10px] text-slate-400 text-center leading-tight">Belum ada Stempel</span>
+            )}
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-[#0F2540]">Stempel Sekolah / Madrasah</p>
+            <p className="text-xs text-slate-500 mt-0.5">Disarankan PNG transparan. Otomatis bertumpuk rapi dengan TTD di Kartu Siswa.</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <label className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0F2540] bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer ${uploadingField === 'school_stamp' ? 'opacity-60 pointer-events-none' : ''}`}>
+                <Upload className="w-3.5 h-3.5" /> {uploadingField === 'school_stamp' ? 'Mengunggah...' : 'Upload Stempel'}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) handleUploadAsset('school_stamp', file);
+                  }}
+                />
+              </label>
+              {profile.school_stamp_url && (
+                <button
+                  type="button"
+                  disabled={uploadingField === 'school_stamp'}
+                  onClick={() => handleRemoveAsset('school_stamp')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Hapus
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Live Preview of Combined Signature + Stamp */}
+        {(profile.principal_signature_url || profile.school_stamp_url) && (
+          <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold text-[#0F2540]">Pratinjau Pengesahan (Stempel & Tanda Tangan)</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">Tampilan ini akan otomatis dipakai pada Kartu Pelajar QR.</p>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg px-6 py-2.5 text-center self-start sm:self-auto">
+              <p className="text-[10px] text-slate-600">{profile.principal_signature_text || 'Kepala Sekolah/Madrasah'},</p>
+              <div className="relative h-14 w-36 mx-auto flex items-center justify-center">
+                {profile.school_stamp_url && (
+                  <img
+                    src={profile.school_stamp_url}
+                    alt="Stempel"
+                    className="h-14 w-14 object-contain opacity-85 mix-blend-multiply absolute left-2 top-0 pointer-events-none"
+                  />
+                )}
+                {profile.principal_signature_url && (
+                  <img
+                    src={profile.principal_signature_url}
+                    alt="TTD"
+                    className="max-h-12 max-w-[116px] object-contain mix-blend-multiply relative z-10"
+                  />
+                )}
+              </div>
+              <p className="text-[11px] font-bold text-[#0F2540] underline leading-tight">{profile.principal_name}</p>
+              {profile.principal_nip && <p className="text-[9px] font-mono text-slate-500">NIP. {profile.principal_nip}</p>}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Institutional Details */}

@@ -27,6 +27,7 @@
         "letterhead_text": { "type": "string", "maxLength": 400 },
         "principal_signature_text": { "type": "string", "maxLength": 160 },
         "principal_signature_url": { "type": "string", "maxLength": 48000 },
+        "school_stamp_url": { "type": "string", "maxLength": 48000 },
         "createdBy": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
