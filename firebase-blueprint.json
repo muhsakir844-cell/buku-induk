@@ -175,7 +175,7 @@
         "daily_language": { "type": "string", "maxLength": 80 },
         "phone": { "type": "string", "maxLength": 40 },
         "email": { "type": "string", "maxLength": 140 },
-        "photo_url": { "type": "string", "maxLength": 500 },
+        "photo_url": { "type": "string", "maxLength": 48000 },
         "previous_school": { "type": "string", "maxLength": 160 },
         "previous_certificate_no": { "type": "string", "maxLength": 80 },
         "previous_school_nis": { "type": "string", "maxLength": 40 },

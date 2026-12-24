@@ -91,6 +91,20 @@ service cloud.firestore {
       return !(key in data) || data[key] == null || (data[key] is map && data[key].size() <= 25);
     }
 
+    function isSafePhotoUrl(data) {
+      return !('photo_url' in data) || (
+        data.photo_url is string
+        && data.photo_url.size() <= 48000
+        && (
+          data.photo_url == ''
+          || data.photo_url.matches('^/.*')
+          || data.photo_url.matches('^https://.*')
+          || data.photo_url.matches('^http://.*')
+          || data.photo_url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        )
+      );
+    }
+
     function isValidCreatedMeta(data) {
       return data.createdBy is string
         && data.createdBy.size() <= 128
@@ -219,7 +233,7 @@ service cloud.firestore {
         && optStr(data, 'daily_language', 80)
         && optStr(data, 'phone', 40)
         && optStr(data, 'email', 140)
-        && optStr(data, 'photo_url', 500)
+        && isSafePhotoUrl(data)
         && optStr(data, 'previous_school', 160)
         && optStr(data, 'previous_certificate_no', 80)
         && optStr(data, 'previous_school_nis', 40)

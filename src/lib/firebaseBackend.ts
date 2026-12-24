@@ -17,6 +17,7 @@ import QRCode from 'qrcode';
 import JSZip from 'jszip';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { generateMySQLDumpClient } from './mysqlExportClient';
+import { compressStudentPhoto } from './imageUtils';
 import {
   DEFAULT_FEMALE_PHOTO,
   DEFAULT_LOGO,
@@ -666,7 +667,7 @@ function sanitizeStudentDoc(body: Record<string, unknown>, id: number) {
     email: trunc(body.email, 140),
     photo_url: trunc(
       body.photo_url || (body.gender === 'P' ? DEFAULT_FEMALE_PHOTO : DEFAULT_MALE_PHOTO),
-      500
+      48000
     ),
     previous_school: trunc(body.previous_school, 160),
     previous_certificate_no: trunc(body.previous_certificate_no, 80),
@@ -1109,7 +1110,19 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
   // Upload photo / documents
   const studentPhotoMatch = pathname.match(/^\/api\/students\/(\d+)\/photo$/);
   if (studentPhotoMatch && method === 'POST') {
-    throw new Error('Unggah file foto langsung membutuhkan Firebase Storage. Untuk saat ini gunakan tautan URL foto eksternal pada form Edit Siswa.');
+    const sid = Number(studentPhotoMatch[1]);
+    const fd = options.body instanceof FormData ? options.body : null;
+    const file = fd?.get('photo');
+    if (!(file instanceof File)) {
+      throw new Error('Pilih file foto (JPG, PNG, atau WebP) terlebih dahulu.');
+    }
+    const photoUrl = await compressStudentPhoto(file);
+    await updateDoc(doc(db, 'students', String(sid)), {
+      photo_url: photoUrl,
+      updatedAt: serverTimestamp(),
+    }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `students/${sid}`));
+    await logActivity(user, 'UPDATE', 'SISWA', `Memperbarui pasfoto siswa ID ${sid}.`);
+    return { photo_url: photoUrl } as T;
   }
 
   const studentDocsMatch = pathname.match(/^\/api\/students\/(\d+)\/documents$/);

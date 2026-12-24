@@ -12,6 +12,8 @@ import {
   AlertTriangle,
   XCircle,
   SwitchCamera,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { Html5Qrcode } from 'html5-qrcode';
 import { apiDownload, apiFetch } from '../../lib/api';
@@ -62,30 +64,63 @@ interface ScanResult {
   };
 }
 
-function playBeep(kind: 'ok' | 'dup' | 'err') {
+let sharedAudioCtx: AudioContext | null = null;
+
+function getUnlockedAudioCtx(): AudioContext | null {
   try {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.connect(gain);
-    gain.connect(ctx.destination);
+    if (!AudioCtx) return null;
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new AudioCtx();
+    }
+    if (sharedAudioCtx.state === 'suspended') {
+      void sharedAudioCtx.resume();
+    }
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+function scheduleTone(ctx: AudioContext, freq: number, startOffset: number, duration: number, volume: number, type: OscillatorType = 'triangle') {
+  const now = ctx.currentTime + startOffset;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, now);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(volume, now + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + duration + 0.02);
+}
+
+function playBeep(kind: 'ok' | 'dup' | 'err', enabled = true) {
+  if (!enabled) return;
+  try {
+    const ctx = getUnlockedAudioCtx();
+    if (!ctx) return;
     if (kind === 'ok') {
-      osc.frequency.value = 880;
-      gain.gain.value = 0.08;
-      osc.start();
-      osc.stop(ctx.currentTime + 0.12);
+      // Crisp barcode-scanner two-tone chime
+      scheduleTone(ctx, 1046, 0, 0.09, 0.28, 'triangle');
+      scheduleTone(ctx, 1397, 0.095, 0.14, 0.28, 'triangle');
+      try {
+        navigator.vibrate?.(80);
+      } catch {
+        // ignore unsupported vibrate
+      }
     } else if (kind === 'dup') {
-      osc.frequency.value = 520;
-      gain.gain.value = 0.07;
-      osc.start();
-      osc.stop(ctx.currentTime + 0.18);
+      scheduleTone(ctx, 560, 0, 0.1, 0.22, 'sine');
+      scheduleTone(ctx, 560, 0.13, 0.1, 0.22, 'sine');
     } else {
-      osc.frequency.value = 240;
-      gain.gain.value = 0.09;
-      osc.start();
-      osc.stop(ctx.currentTime + 0.25);
+      scheduleTone(ctx, 240, 0, 0.26, 0.26, 'sawtooth');
+      try {
+        navigator.vibrate?.([100, 60, 100]);
+      } catch {
+        // ignore unsupported vibrate
+      }
     }
   } catch {
     // ignore audio block
@@ -118,6 +153,7 @@ export function AttendanceModule() {
   const [cameraError, setCameraError] = useState('');
   const [lastScan, setLastScan] = useState<ScanResult | null>(null);
   const [scanFeed, setScanFeed] = useState<ScanResult[]>([]);
+  const [soundEnabled, setSoundEnabled] = useState(true);
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const lastCodeCooldownRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
@@ -222,15 +258,15 @@ export function AttendanceModule() {
         setLastScan(res);
         setScanFeed((prev) => [res, ...prev.slice(0, 19)]);
         if (res.duplicate) {
-          playBeep('dup');
+          playBeep('dup', soundEnabled);
           notify('warning', 'Sudah Tercatat', res.message);
         } else {
-          playBeep('ok');
+          playBeep('ok', soundEnabled);
           notify('success', 'Absensi Berhasil', res.message);
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Kode tidak dikenali.';
-        playBeep('err');
+        playBeep('err', soundEnabled);
         const errItem: ScanResult = {
           duplicate: false,
           error: true,
@@ -247,10 +283,11 @@ export function AttendanceModule() {
         }
       }
     },
-    [dateStr, sessionId, scanStatus, scanMode, notify]
+    [dateStr, sessionId, scanStatus, scanMode, soundEnabled, notify]
   );
 
   const startCamera = async (overrideFacing?: 'environment' | 'user') => {
+    getUnlockedAudioCtx();
     const targetFacing = overrideFacing || cameraFacing;
     setCameraFacing(targetFacing);
     setCameraError('');
@@ -476,23 +513,48 @@ export function AttendanceModule() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Scanner Panel */}
           <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-5 space-y-5">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-bold text-[#0F2540]">Pemindai Kartu Pelajar</h2>
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setScanMode('usb')}
-                  className={`px-3 py-1 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 cursor-pointer ${scanMode === 'usb' ? 'bg-white text-[#0F2540] shadow-sm' : 'text-slate-600'}`}
+                  onClick={() => {
+                    const next = !soundEnabled;
+                    setSoundEnabled(next);
+                    if (next) playBeep('ok', true);
+                  }}
+                  title={soundEnabled ? 'Suara beep aktif (klik untuk matikan)' : 'Suara beep mati (klik untuk aktifkan)'}
+                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    soundEnabled
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                      : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'
+                  }`}
                 >
-                  <Keyboard className="w-3.5 h-3.5" /> Scanner USB / NIS
+                  {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                  <span>{soundEnabled ? 'Beep On' : 'Mute'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setScanMode('camera')}
-                  className={`px-3 py-1 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 cursor-pointer ${scanMode === 'camera' ? 'bg-white text-[#0F2540] shadow-sm' : 'text-slate-600'}`}
-                >
-                  <Camera className="w-3.5 h-3.5" /> Kamera
-                </button>
+                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      getUnlockedAudioCtx();
+                      setScanMode('usb');
+                    }}
+                    className={`px-3 py-1 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 cursor-pointer ${scanMode === 'usb' ? 'bg-white text-[#0F2540] shadow-sm' : 'text-slate-600'}`}
+                  >
+                    <Keyboard className="w-3.5 h-3.5" /> Scanner USB / NIS
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      getUnlockedAudioCtx();
+                      setScanMode('camera');
+                    }}
+                    className={`px-3 py-1 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 cursor-pointer ${scanMode === 'camera' ? 'bg-white text-[#0F2540] shadow-sm' : 'text-slate-600'}`}
+                  >
+                    <Camera className="w-3.5 h-3.5" /> Kamera
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -500,6 +562,7 @@ export function AttendanceModule() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
+                  getUnlockedAudioCtx();
                   submitScannedCode(scanCodeInput);
                 }}
                 className="space-y-4"

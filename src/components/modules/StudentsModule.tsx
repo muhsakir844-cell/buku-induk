@@ -16,6 +16,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { apiDownload, apiFetch } from '../../lib/api';
+import { compressStudentPhoto } from '../../lib/imageUtils';
 import {
   DEFAULT_FEMALE_PHOTO,
   DEFAULT_LOGO,
@@ -57,6 +58,7 @@ const EMPTY_FORM = {
   daily_language: 'Bahasa Indonesia',
   phone: '',
   email: '',
+  photo_url: '',
   previous_school: '',
   previous_certificate_no: '',
   previous_school_nis: '',
@@ -184,6 +186,7 @@ export function StudentsModule({ user, school }: { user: PublicUser; school: Sch
       daily_language: st.daily_language,
       phone: st.phone,
       email: st.email,
+      photo_url: st.photo_url || '',
       previous_school: st.previous_school,
       previous_certificate_no: st.previous_certificate_no,
       previous_school_nis: st.previous_school_nis,
@@ -268,6 +271,16 @@ export function StudentsModule({ user, school }: { user: PublicUser; school: Sch
       fetchStudents();
     } catch (err) {
       notify('error', 'Gagal Upload Foto', err instanceof Error ? err.message : 'Periksa format file.');
+    }
+  };
+
+  const handleFormPhotoPick = async (file: File) => {
+    try {
+      const compressed = await compressStudentPhoto(file);
+      setForm((prev) => ({ ...prev, photo_url: compressed }));
+      notify('success', 'Pasfoto Siap Disimpan', 'Klik Simpan Data Siswa untuk menyimpan perubahan foto.');
+    } catch (err) {
+      notify('error', 'Foto Tidak Valid', err instanceof Error ? err.message : 'Gunakan file JPG, PNG, atau WebP.');
     }
   };
 
@@ -882,7 +895,51 @@ export function StudentsModule({ user, school }: { user: PublicUser; school: Sch
 
             <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-6">
               {formTab === 'identitas' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="space-y-5">
+                  {/* Pasfoto Upload Section */}
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                    <img
+                      src={form.photo_url || (form.gender === 'P' ? DEFAULT_FEMALE_PHOTO : DEFAULT_MALE_PHOTO)}
+                      alt="Pratinjau Pasfoto"
+                      referrerPolicy="no-referrer"
+                      className="w-20 h-26 object-cover rounded-lg border border-slate-300 bg-white shrink-0"
+                    />
+                    <div className="flex-1 min-w-0 space-y-2">
+                      <div>
+                        <p className="text-xs font-bold text-[#0F2540]">Pasfoto Siswa (3×4)</p>
+                        <p className="text-[11px] text-slate-500">
+                          Unggah file JPG, PNG, atau WebP dari HP/komputer (otomatis dikompresi agar cepat dimuat).
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0F2540] hover:bg-[#173358] rounded-lg inline-flex items-center gap-1.5 cursor-pointer">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>Upload Foto</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) handleFormPhotoPick(f);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                        {form.photo_url && (
+                          <button
+                            type="button"
+                            onClick={() => setForm((prev) => ({ ...prev, photo_url: '' }))}
+                            className="px-3 py-1.5 text-xs font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg cursor-pointer"
+                          >
+                            Hapus Foto
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   <Field label="NIS *" value={form.nis} onChange={(v) => setForm({ ...form, nis: v })} required mono />
                   <Field label="NISN *" value={form.nisn} onChange={(v) => setForm({ ...form, nisn: v })} required mono />
                   <Field label="NIK Siswa" value={form.nik} onChange={(v) => setForm({ ...form, nik: v })} mono />
@@ -908,6 +965,7 @@ export function StudentsModule({ user, school }: { user: PublicUser; school: Sch
                   <Field label="Bahasa Sehari-hari" value={form.daily_language} onChange={(v) => setForm({ ...form, daily_language: v })} />
                   <Field label="No. HP Siswa" value={form.phone} onChange={(v) => setForm({ ...form, phone: v })} mono />
                   <Field label="Email Siswa" type="email" value={form.email} onChange={(v) => setForm({ ...form, email: v })} />
+                  </div>
                 </div>
               )}
 
