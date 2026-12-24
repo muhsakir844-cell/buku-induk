@@ -91,16 +91,16 @@ service cloud.firestore {
       return !(key in data) || data[key] == null || (data[key] is map && data[key].size() <= 25);
     }
 
-    function isSafePhotoUrl(data) {
-      return !('photo_url' in data) || (
-        data.photo_url is string
-        && data.photo_url.size() <= 48000
+    function isSafeImageField(data, key) {
+      return !(key in data) || (
+        data[key] is string
+        && data[key].size() <= 48000
         && (
-          data.photo_url == ''
-          || data.photo_url.matches('^/.*')
-          || data.photo_url.matches('^https://.*')
-          || data.photo_url.matches('^http://.*')
-          || data.photo_url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+          data[key] == ''
+          || data[key].matches('^/.*')
+          || data[key].matches('^https://.*')
+          || data[key].matches('^http://.*')
+          || data[key].matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
         )
       );
     }
@@ -142,11 +142,11 @@ service cloud.firestore {
         && optStr(data, 'website', 200)
         && optStr(data, 'principal_name', 140)
         && optStr(data, 'principal_nip', 40)
-        && optStr(data, 'logo_url', 500)
-        && optStr(data, 'principal_photo_url', 500)
+        && isSafeImageField(data, 'logo_url')
+        && isSafeImageField(data, 'principal_photo_url')
         && optStr(data, 'letterhead_text', 400)
         && optStr(data, 'principal_signature_text', 160)
-        && optStr(data, 'principal_signature_url', 500);
+        && isSafeImageField(data, 'principal_signature_url');
     }
 
     function isValidAppSettings(data) {
@@ -233,7 +233,7 @@ service cloud.firestore {
         && optStr(data, 'daily_language', 80)
         && optStr(data, 'phone', 40)
         && optStr(data, 'email', 140)
-        && isSafePhotoUrl(data)
+        && isSafeImageField(data, 'photo_url')
         && optStr(data, 'previous_school', 160)
         && optStr(data, 'previous_certificate_no', 80)
         && optStr(data, 'previous_school_nis', 40)

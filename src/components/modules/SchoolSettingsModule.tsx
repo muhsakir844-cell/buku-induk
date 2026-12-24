@@ -17,6 +17,7 @@ export function SchoolSettingsModule({
   const [profile, setProfile] = useState<SchoolProfile | null>(null);
   const [settings, setSettings] = useState<ApplicationSettings | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadingField, setUploadingField] = useState<'logo' | 'principal_photo' | 'principal_signature' | null>(null);
 
   const load = async () => {
     const sp = await apiFetch<SchoolProfile>('/api/school-profile');
@@ -56,6 +57,7 @@ export function SchoolSettingsModule({
   };
 
   const handleUploadAsset = async (field: 'logo' | 'principal_photo' | 'principal_signature', file: File) => {
+    setUploadingField(field);
     const fd = new FormData();
     fd.append('file', file);
     try {
@@ -73,6 +75,8 @@ export function SchoolSettingsModule({
       onUpdated();
     } catch (err) {
       notify('error', 'Gagal Upload', err instanceof Error ? err.message : '');
+    } finally {
+      setUploadingField(null);
     }
   };
 
@@ -110,9 +114,18 @@ export function SchoolSettingsModule({
           <div>
             <p className="text-sm font-bold text-[#0F2540]">Logo Sekolah / Madrasah</p>
             <p className="text-xs text-slate-500 mt-0.5">Format PNG/JPG/WEBP, tampil pada sidebar, laporan & kartu.</p>
-            <label className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0F2540] bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer">
-              <Upload className="w-3.5 h-3.5" /> Ganti Logo
-              <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && handleUploadAsset('logo', e.target.files[0])} />
+            <label className={`mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0F2540] bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer ${uploadingField === 'logo' ? 'opacity-60 pointer-events-none' : ''}`}>
+              <Upload className="w-3.5 h-3.5" /> {uploadingField === 'logo' ? 'Mengunggah...' : 'Ganti Logo'}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) handleUploadAsset('logo', file);
+                }}
+              />
             </label>
           </div>
         </div>
@@ -125,9 +138,18 @@ export function SchoolSettingsModule({
           <div>
             <p className="text-sm font-bold text-[#0F2540]">Foto Kepala Sekolah/Madrasah</p>
             <p className="text-xs text-slate-500 mt-0.5">{profile.principal_name}</p>
-            <label className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0F2540] bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer">
-              <Upload className="w-3.5 h-3.5" /> Ganti Foto
-              <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && handleUploadAsset('principal_photo', e.target.files[0])} />
+            <label className={`mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0F2540] bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer ${uploadingField === 'principal_photo' ? 'opacity-60 pointer-events-none' : ''}`}>
+              <Upload className="w-3.5 h-3.5" /> {uploadingField === 'principal_photo' ? 'Mengunggah...' : 'Ganti Foto'}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) handleUploadAsset('principal_photo', file);
+                }}
+              />
             </label>
           </div>
         </div>

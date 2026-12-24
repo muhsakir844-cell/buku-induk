@@ -17,7 +17,7 @@ import QRCode from 'qrcode';
 import JSZip from 'jszip';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { generateMySQLDumpClient } from './mysqlExportClient';
-import { compressStudentPhoto } from './imageUtils';
+import { compressSchoolAsset, compressStudentPhoto, type SchoolAssetMode } from './imageUtils';
 import {
   DEFAULT_FEMALE_PHOTO,
   DEFAULT_LOGO,
@@ -1934,6 +1934,36 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
       updatedAt: serverTimestamp(),
     });
     return { ok: true } as T;
+  }
+
+  const schoolUploadMatch = pathname.match(/^\/api\/school-profile\/upload\/(logo|principal_photo|principal_signature)$/);
+  if (schoolUploadMatch && method === 'POST') {
+    if (user.role_key !== 'super_admin' && user.role_key !== 'admin_sekolah') {
+      throw new Error('Hanya Super Admin atau Admin Sekolah yang dapat mengganti aset lembaga.');
+    }
+    const field = schoolUploadMatch[1] as SchoolAssetMode;
+    const fd = options.body instanceof FormData ? options.body : null;
+    const rawFile = fd?.get('file') || fd?.get('photo');
+    if (!(rawFile instanceof File)) {
+      throw new Error('Pilih file gambar (JPG, PNG, atau WebP) terlebih dahulu.');
+    }
+    const url = await compressSchoolAsset(rawFile, field);
+    const fieldMap: Record<SchoolAssetMode, string> = {
+      logo: 'logo_url',
+      principal_photo: 'principal_photo_url',
+      principal_signature: 'principal_signature_url',
+    };
+    const labelMap: Record<SchoolAssetMode, string> = {
+      logo: 'logo lembaga',
+      principal_photo: 'foto kepala sekolah/madrasah',
+      principal_signature: 'tanda tangan kepala sekolah/madrasah',
+    };
+    await updateDoc(doc(db, 'school_config', 'profile'), {
+      [fieldMap[field]]: url,
+      updatedAt: serverTimestamp(),
+    }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, 'school_config/profile'));
+    await logActivity(user, 'UPDATE', 'PENGATURAN', `Memperbarui ${labelMap[field]}.`);
+    return { url } as T;
   }
 
   if (pathname === '/api/settings' && method === 'GET') {

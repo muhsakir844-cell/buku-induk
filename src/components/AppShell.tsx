@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Users,
@@ -20,6 +20,7 @@ import {
   X,
   KeyRound,
   ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import type { AcademicYear, NavModule, PublicUser, RoleKey, SchoolProfile, Semester } from '../types';
 import { DEFAULT_LOGO, ROLE_LABELS } from '../lib/format';
@@ -85,6 +86,158 @@ interface AppShellProps {
   children: React.ReactNode;
 }
 
+function SidebarContentView({
+  school,
+  visibleGroups,
+  activeModule,
+  onSelect,
+  onLogout,
+  showClose,
+  onClose,
+}: {
+  school: SchoolProfile | null;
+  visibleGroups: NavGroup[];
+  activeModule: NavModule;
+  onSelect: (m: NavModule) => void;
+  onLogout: () => void;
+  showClose?: boolean;
+  onClose?: () => void;
+}) {
+  const navRef = useRef<HTMLElement | null>(null);
+  const [canScrollUp, setCanScrollUp] = useState(false);
+  const [canScrollDown, setCanScrollDown] = useState(false);
+
+  const updateScrollCue = useCallback(() => {
+    const el = navRef.current;
+    if (!el) return;
+    setCanScrollUp(el.scrollTop > 8);
+    setCanScrollDown(el.scrollTop + el.clientHeight < el.scrollHeight - 8);
+  }, []);
+
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    updateScrollCue();
+    const raf = window.requestAnimationFrame(updateScrollCue);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateScrollCue) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', updateScrollCue);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      ro?.disconnect();
+      window.removeEventListener('resize', updateScrollCue);
+    };
+  }, [updateScrollCue, visibleGroups.length]);
+
+  const scrollByStep = (delta: number) => {
+    navRef.current?.scrollBy({ top: delta, behavior: 'smooth' });
+  };
+
+  return (
+    <div className="flex flex-col h-full bg-[#0F2540] text-slate-200 select-none">
+      {/* Brand */}
+      <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-lg bg-white p-1 shrink-0">
+            <img
+              src={school?.logo_url || DEFAULT_LOGO}
+              alt="Logo Sekolah"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-contain rounded"
+            />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-white truncate leading-tight">Buku Induk Digital</p>
+            <p className="text-[11px] text-emerald-300 truncate mt-0.5">{school?.level || 'MTs/SMP'}</p>
+          </div>
+        </div>
+        {showClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-300 hover:text-white hover:bg-white/10 p-1.5 rounded-lg shrink-0 cursor-pointer"
+            aria-label="Tutup menu"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        )}
+      </div>
+
+      {/* Scrollable Navigation with Visible Scrollbar & Tap-to-Scroll Cues */}
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        {canScrollUp && (
+          <button
+            type="button"
+            onClick={() => scrollByStep(-180)}
+            className="absolute inset-x-0 top-0 z-10 flex items-center justify-center gap-1 py-1.5 text-[11px] font-medium text-emerald-200 bg-gradient-to-b from-[#0F2540] via-[#0F2540]/95 to-transparent hover:text-white cursor-pointer"
+            aria-label="Gulir menu ke atas"
+          >
+            <ChevronUp className="w-3.5 h-3.5" />
+            <span>Menu di atas</span>
+          </button>
+        )}
+
+        <nav
+          ref={navRef}
+          onScroll={updateScrollCue}
+          className="sidebar-scroll flex-1 overflow-y-auto px-3 py-4 space-y-5 overscroll-contain"
+        >
+          {visibleGroups.map((group) => (
+            <div key={group.label}>
+              <p className="px-3 mb-1.5 text-[11px] font-medium text-slate-400">{group.label}</p>
+              <div className="space-y-0.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeModule === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onSelect(item.id)}
+                      className={`w-full flex items-center gap-3 px-3 py-2 text-sm rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'bg-emerald-600 text-white font-semibold'
+                          : 'text-slate-200/85 hover:bg-[#173358] hover:text-white font-medium'
+                      }`}
+                    >
+                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-300/80'}`} />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        {canScrollDown && (
+          <button
+            type="button"
+            onClick={() => scrollByStep(180)}
+            className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-center gap-1 pt-5 pb-1.5 text-[11px] font-medium text-emerald-200 bg-gradient-to-t from-[#0F2540] via-[#0F2540]/95 to-transparent hover:text-white cursor-pointer"
+            aria-label="Gulir menu ke bawah"
+          >
+            <span>Menu lainnya</span>
+            <ChevronDown className="w-3.5 h-3.5 animate-bounce" />
+          </button>
+        )}
+      </div>
+
+      {/* Bottom logout */}
+      <div className="p-3 border-t border-white/10 shrink-0">
+        <button
+          type="button"
+          onClick={onLogout}
+          className="w-full flex items-center gap-3 px-3 py-2 text-sm font-medium text-slate-200/85 hover:text-white hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
+        >
+          <LogOut className="w-4 h-4 shrink-0" />
+          <span>Keluar</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function AppShell({
   user,
   school,
@@ -130,76 +283,22 @@ export function AppShell({
     }
   };
 
-  const SidebarContent = (
-    <div className="flex flex-col h-full bg-[#0F2540] text-slate-200 select-none">
-      {/* Brand */}
-      <div className="px-5 py-5 border-b border-white/10 flex items-center gap-3 shrink-0">
-        <div className="w-10 h-10 rounded-lg bg-white p-1 shrink-0">
-          <img
-            src={school?.logo_url || DEFAULT_LOGO}
-            alt="Logo Sekolah"
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-contain rounded"
-          />
-        </div>
-        <div className="min-w-0">
-          <p className="text-sm font-bold text-white truncate leading-tight">Buku Induk Digital</p>
-          <p className="text-[11px] text-emerald-300 truncate mt-0.5">{school?.level || 'MTs/SMP'}</p>
-        </div>
-      </div>
-
-      {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
-        {visibleGroups.map((group) => (
-          <div key={group.label}>
-            <p className="px-3 mb-1.5 text-[11px] font-medium text-slate-400">{group.label}</p>
-            <div className="space-y-0.5">
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const active = activeModule === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectModule(item.id);
-                      setMobileOpen(false);
-                    }}
-                    className={`w-full flex items-center gap-3 px-3 py-2 text-sm rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                      active
-                        ? 'bg-emerald-600 text-white font-semibold'
-                        : 'text-slate-200/85 hover:bg-[#173358] hover:text-white font-medium'
-                    }`}
-                  >
-                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-300/80'}`} />
-                    <span className="truncate">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </nav>
-
-      {/* Bottom logout */}
-      <div className="p-3 border-t border-white/10 shrink-0">
-        <button
-          type="button"
-          onClick={onLogout}
-          className="w-full flex items-center gap-3 px-3 py-2 text-sm font-medium text-slate-200/85 hover:text-white hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
-        >
-          <LogOut className="w-4 h-4 shrink-0" />
-          <span>Keluar</span>
-        </button>
-      </div>
-    </div>
-  );
+  const handleSelectNav = (id: NavModule) => {
+    onSelectModule(id);
+    setMobileOpen(false);
+  };
 
   return (
     <div className="min-h-screen flex bg-[#F4F7FA]">
       {/* Desktop Sidebar */}
       <aside className="no-print hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 z-30">
-        {SidebarContent}
+        <SidebarContentView
+          school={school}
+          visibleGroups={visibleGroups}
+          activeModule={activeModule}
+          onSelect={handleSelectNav}
+          onLogout={onLogout}
+        />
       </aside>
 
       {/* Mobile Drawer */}
@@ -207,15 +306,15 @@ export function AppShell({
         <div className="no-print fixed inset-0 z-50 lg:hidden flex">
           <div className="fixed inset-0 bg-slate-950/50" onClick={() => setMobileOpen(false)} />
           <div className="relative w-72 max-w-[82vw] h-full shadow-2xl z-10">
-            <button
-              type="button"
-              onClick={() => setMobileOpen(false)}
-              className="absolute top-4 right-3 text-slate-300 hover:text-white p-1"
-              aria-label="Tutup menu"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            {SidebarContent}
+            <SidebarContentView
+              school={school}
+              visibleGroups={visibleGroups}
+              activeModule={activeModule}
+              onSelect={handleSelectNav}
+              onLogout={onLogout}
+              showClose
+              onClose={() => setMobileOpen(false)}
+            />
           </div>
         </div>
       )}
