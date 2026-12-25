@@ -334,9 +334,15 @@ service cloud.firestore {
         && data.student_id is number
         && optStr(data, 'nis', 40)
         && optStr(data, 'nisn', 40)
+        && optStr(data, 'nik', 40)
         && data.full_name is string && data.full_name.size() >= 1 && data.full_name.size() <= 160
         && data.gender in ['L', 'P']
+        && optStr(data, 'birth_place', 100)
+        && optStr(data, 'birth_date', 32)
+        && optStr(data, 'parent_name', 160)
+        && optNum(data, 'entry_year')
         && data.graduation_year is number
+        && optStr(data, 'academic_year', 32)
         && optStr(data, 'last_rombel_name', 60)
         && optStr(data, 'certificate_no', 80)
         && optStr(data, 'skl_no', 80)
@@ -678,11 +684,11 @@ service cloud.firestore {
       allow create: if isValidId(alumniId) && isVerified() && isValidAlumni(incoming()) && isValidCreatedMeta(incoming())
         && incoming().updatedAt == request.time
         && incoming().keys().hasAll(['id', 'student_id', 'full_name', 'gender', 'graduation_year', 'createdBy', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['id', 'student_id', 'nis', 'nisn', 'full_name', 'gender', 'graduation_year', 'last_rombel_name', 'certificate_no', 'skl_no', 'phone', 'email', 'address', 'current_activity', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'student_id', 'nis', 'nisn', 'nik', 'full_name', 'gender', 'birth_place', 'birth_date', 'parent_name', 'entry_year', 'graduation_year', 'academic_year', 'last_rombel_name', 'certificate_no', 'skl_no', 'phone', 'email', 'address', 'current_activity', 'createdBy', 'createdAt', 'updatedAt'])
         && isAdmin();
       allow update: if isValidId(alumniId) && isVerified() && isValidAlumni(incoming()) && isImmutableIdAndMeta()
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'email', 'address', 'current_activity', 'certificate_no', 'skl_no', 'updatedAt'])
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nik', 'birth_place', 'birth_date', 'parent_name', 'entry_year', 'academic_year', 'phone', 'email', 'address', 'current_activity', 'certificate_no', 'skl_no', 'updatedAt'])
         && isAdmin();
       allow delete: if isValidId(alumniId) && isAdmin();
     }

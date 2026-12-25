@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Search, Download, Printer, Pencil, X } from 'lucide-react';
+import { Search, Download, Printer, Pencil, X, FileSpreadsheet, Upload } from 'lucide-react';
 import { apiDownload, apiFetch } from '../../lib/api';
 import type { AlumniRecord } from '../../types';
 import { useToast } from '../ui/ToastProvider';
+import { AlumniImportPanel } from './AlumniImportPanel';
 
 export function AlumniModule() {
   const { notify } = useToast();
@@ -10,6 +11,7 @@ export function AlumniModule() {
   const [q, setQ] = useState('');
   const [year, setYear] = useState('');
   const [editing, setEditing] = useState<AlumniRecord | null>(null);
+  const [showImport, setShowImport] = useState(false);
 
   const load = async () => {
     const params = new URLSearchParams();
@@ -53,7 +55,29 @@ export function AlumniModule() {
             Arsip peserta didik yang telah lulus beserta nomor ijazah, SKL, kontak, dan kelanjutan pendidikan.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              apiDownload('/api/alumni/import/template', 'template-import-alumni.xlsx')
+                .then(() => notify('success', 'Template Diunduh', 'Template Excel 12 kolom data alumni siap diisi.'))
+                .catch((err) => notify('error', 'Gagal Mengunduh', err instanceof Error ? err.message : 'Terjadi kesalahan.'))
+            }
+            className="px-3.5 py-2 text-sm font-medium bg-white border border-slate-200 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-700" /> Download Template
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowImport((prev) => !prev)}
+            className={`px-3.5 py-2 text-sm font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer ${
+              showImport
+                ? 'bg-emerald-700 text-white'
+                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+            }`}
+          >
+            <Upload className="w-4 h-4" /> Import Excel
+          </button>
           <button
             type="button"
             onClick={() => apiDownload('/api/alumni/export', 'data-alumni.xlsx').then(() => notify('success', 'Export Berhasil', 'Data alumni telah diunduh.'))}
@@ -67,10 +91,19 @@ export function AlumniModule() {
         </div>
       </div>
 
+      {showImport && (
+        <AlumniImportPanel
+          onClose={() => setShowImport(false)}
+          onImported={() => {
+            load().catch(() => undefined);
+          }}
+        />
+      )}
+
       <div className="no-print bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap gap-3">
         <div className="relative flex-1 min-w-[220px]">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari nama, NIS, atau nomor ijazah..." className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari nama, NIS/NISN, NIK, orang tua, atau nomor ijazah..." className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg" />
         </div>
         <select value={year} onChange={(e) => setYear(e.target.value)} className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
           <option value="">Semua Tahun Lulus</option>
@@ -83,7 +116,7 @@ export function AlumniModule() {
           <table className="w-full text-sm text-left">
             <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
               <tr>
-                <th className="px-4 py-3 font-semibold">NIS</th>
+                <th className="px-4 py-3 font-semibold">NIS / NISN</th>
                 <th className="px-4 py-3 font-semibold">Nama Alumni</th>
                 <th className="px-4 py-3 font-semibold">Tahun / Rombel</th>
                 <th className="px-4 py-3 font-semibold">Ijazah / SKL</th>
@@ -97,13 +130,31 @@ export function AlumniModule() {
               ) : (
                 rows.map((a) => (
                   <tr key={a.id}>
-                    <td className="px-4 py-3 font-mono text-xs tabular-nums">{a.nis}</td>
+                    <td className="px-4 py-3 font-mono text-xs tabular-nums">
+                      <div>{[a.nis, a.nisn].filter(Boolean).join(' / ') || '-'}</div>
+                      {a.nik && <div className="text-[11px] text-slate-500">NIK: {a.nik}</div>}
+                    </td>
                     <td className="px-4 py-3">
                       <p className="font-semibold text-[#0F2540]">{a.full_name}</p>
-                      <p className="text-[11px] text-slate-500">{a.address}</p>
+                      {(a.parent_name || a.address) && (
+                        <p className="text-[11px] text-slate-500">
+                          {a.parent_name ? `Ortu: ${a.parent_name}` : ''}
+                          {a.parent_name && a.address ? ' · ' : ''}
+                          {a.address || ''}
+                        </p>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-xs whitespace-nowrap">
-                      <span className="font-mono font-semibold tabular-nums">{a.graduation_year}</span> · {a.last_rombel_name}
+                      <div>
+                        <span className="font-mono font-semibold tabular-nums">{a.graduation_year}</span> · {a.last_rombel_name || '-'}
+                      </div>
+                      {(a.academic_year || a.entry_year) && (
+                        <div className="text-[11px] text-slate-500 font-mono">
+                          {a.entry_year ? `Masuk ${a.entry_year}` : ''}
+                          {a.entry_year && a.academic_year ? ' · ' : ''}
+                          {a.academic_year ? `TA ${a.academic_year}` : ''}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3 font-mono text-xs text-slate-700">
                       <div>{a.certificate_no || '-'}</div>
@@ -128,13 +179,45 @@ export function AlumniModule() {
 
       {editing && (
         <div className="fixed inset-0 z-[100] bg-slate-950/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-lg w-full p-6">
+          <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-bold text-[#0F2540]">Perbarui Data Alumni</h2>
               <button type="button" onClick={() => setEditing(null)} className="text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
             </div>
             <form onSubmit={handleSaveEdit} className="space-y-3">
-              <p className="text-sm font-semibold text-slate-800">{editing.full_name} ({editing.nis})</p>
+              <p className="text-sm font-semibold text-slate-800">
+                {editing.full_name} ({[editing.nis, editing.nisn].filter(Boolean).join(' / ') || '-'})
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">NIK</label>
+                  <input value={editing.nik || ''} onChange={(e) => setEditing({ ...editing, nik: e.target.value })} className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Nama Orang Tua</label>
+                  <input value={editing.parent_name || ''} onChange={(e) => setEditing({ ...editing, parent_name: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Tempat Lahir</label>
+                  <input value={editing.birth_place || ''} onChange={(e) => setEditing({ ...editing, birth_place: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Tanggal Lahir</label>
+                  <input type="date" value={editing.birth_date || ''} onChange={(e) => setEditing({ ...editing, birth_date: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Tahun Masuk</label>
+                  <input type="number" value={editing.entry_year ?? ''} onChange={(e) => setEditing({ ...editing, entry_year: e.target.value ? Number(e.target.value) : null })} className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Tahun Ajaran</label>
+                  <input value={editing.academic_year || ''} onChange={(e) => setEditing({ ...editing, academic_year: e.target.value })} placeholder="2024/2025" className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg" />
+                </div>
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Nomor Ijazah</label>

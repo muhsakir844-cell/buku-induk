@@ -256,9 +256,15 @@ export interface AlumniRecord {
   student_id: number;
   nis: string;
   nisn: string;
+  nik?: string;
   full_name: string;
   gender: 'L' | 'P';
+  birth_place?: string;
+  birth_date?: string;
+  parent_name?: string;
+  entry_year?: number | null;
   graduation_year: number;
+  academic_year?: string;
   last_rombel_name: string;
   certificate_no: string;
   skl_no: string;

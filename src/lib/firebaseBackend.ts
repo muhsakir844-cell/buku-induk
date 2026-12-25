@@ -866,6 +866,209 @@ function buildStudentTemplateBlob(rombels: Rombel[]): Blob {
   });
 }
 
+// Canonical 12-column mapping for Import Data Alumni
+const ALUMNI_EXCEL_COLUMNS: Array<{
+  header: string;
+  key: string;
+  aliases: string[];
+  width: number;
+}> = [
+  { header: 'NIS/NISN', key: 'nis_nisn', aliases: ['NIS / NISN', 'NIS/ NISN', 'NIS /NISN', 'NISN/NIS', 'nis_nisn'], width: 24 },
+  { header: 'NIK', key: 'nik', aliases: ['NIK Siswa', 'NIK Alumni', 'nik'], width: 20 },
+  { header: 'Nama Lengkap', key: 'full_name', aliases: ['Nama', 'Nama Alumni', 'Nama Siswa', 'full_name'], width: 28 },
+  { header: 'Jenis Kelamin', key: 'gender', aliases: ['Jenis Kelamin (L/P)', 'JK', 'L/P', 'gender'], width: 16 },
+  { header: 'Tempat Lahir', key: 'birth_place', aliases: ['Tmp Lahir', 'birth_place'], width: 18 },
+  { header: 'Tanggal Lahir', key: 'birth_date', aliases: ['Tanggal Lahir (YYYY-MM-DD)', 'Tgl Lahir', 'birth_date'], width: 18 },
+  { header: 'Nama Orang Tua', key: 'parent_name', aliases: ['Orang Tua', 'Nama Ortu', 'Nama Ayah', 'Nama Wali', 'Nama Orang Tua/Wali', 'parent_name'], width: 24 },
+  { header: 'Alamat', key: 'address', aliases: ['Alamat Lengkap', 'Alamat Domisili', 'address'], width: 32 },
+  { header: 'Kelas Terakhir', key: 'last_rombel_name', aliases: ['Kelas', 'Rombel Terakhir', 'Rombel', 'last_rombel_name'], width: 16 },
+  { header: 'Tahun Masuk', key: 'entry_year', aliases: ['Thn Masuk', 'entry_year'], width: 14 },
+  { header: 'Tahun Lulus', key: 'graduation_year', aliases: ['Thn Lulus', 'graduation_year'], width: 14 },
+  { header: 'Tahun Ajaran', key: 'academic_year', aliases: ['TA', 'Tahun Pelajaran', 'TP', 'academic_year'], width: 16 },
+];
+
+function readRowValueByAliases(row: Record<string, unknown>, primary: string, aliases: string[] = []): string {
+  const clean = (v: unknown) => (v === null || v === undefined ? '' : String(v).replace(/^'+/, '').trim());
+  if (Object.prototype.hasOwnProperty.call(row, primary)) {
+    const val = clean(row[primary]);
+    if (val) return val;
+  }
+  for (const alias of aliases) {
+    if (Object.prototype.hasOwnProperty.call(row, alias)) {
+      const val = clean(row[alias]);
+      if (val) return val;
+    }
+  }
+  const targets = new Set([primary, ...aliases].map((s) => s.trim().toLowerCase()));
+  for (const [k, v] of Object.entries(row)) {
+    if (targets.has(k.trim().toLowerCase())) {
+      const val = clean(v);
+      if (val) return val;
+    }
+  }
+  return '';
+}
+
+function parseNisNisnCell(combined: string, sepNis: string, sepNisn: string): { nis: string; nisn: string; display: string } {
+  const cleanPart = (s: string) => s.replace(/^'+/, '').trim().replace(/^-$/, '').trim();
+  const cNis = cleanPart(sepNis);
+  const cNisn = cleanPart(sepNisn);
+  if (cNis || cNisn) {
+    return {
+      nis: cNis,
+      nisn: cNisn,
+      display: [cNis, cNisn].filter(Boolean).join(' / '),
+    };
+  }
+  const raw = cleanPart(combined);
+  if (!raw) return { nis: '', nisn: '', display: '' };
+  const parts = raw
+    .split(/[/|;]+/)
+    .map((p) => cleanPart(p))
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    return { nis: parts[0], nisn: parts[1], display: `${parts[0]} / ${parts[1]}` };
+  }
+  const single = parts[0] || '';
+  if (/^\d{10}$/.test(single)) {
+    return { nis: '', nisn: single, display: single };
+  }
+  return { nis: single, nisn: '', display: single };
+}
+
+function normalizeAlumniDate(raw: unknown): { value: string; valid: boolean } {
+  if (raw === null || raw === undefined) return { value: '', valid: true };
+  if (typeof raw === 'number' && raw > 10000 && raw < 80000) {
+    const d = new Date(Math.round((raw - 25569) * 86400 * 1000));
+    if (!Number.isNaN(d.getTime())) {
+      return { value: d.toISOString().slice(0, 10), valid: true };
+    }
+  }
+  const s = String(raw).replace(/^'+/, '').trim();
+  if (!s || s === '-') return { value: '', valid: true };
+
+  // Pure numeric Excel serial date passed as string
+  if (/^\d{5}$/.test(s)) {
+    const serial = Number(s);
+    if (serial > 10000 && serial < 80000) {
+      const d = new Date(Math.round((serial - 25569) * 86400 * 1000));
+      if (!Number.isNaN(d.getTime())) return { value: d.toISOString().slice(0, 10), valid: true };
+    }
+  }
+
+  let y = 0;
+  let m = 0;
+  let day = 0;
+  const isoMatch = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  const dmyMatch = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (isoMatch) {
+    y = Number(isoMatch[1]);
+    m = Number(isoMatch[2]);
+    day = Number(isoMatch[3]);
+  } else if (dmyMatch) {
+    day = Number(dmyMatch[1]);
+    m = Number(dmyMatch[2]);
+    y = Number(dmyMatch[3]);
+  } else {
+    return { value: s, valid: false };
+  }
+
+  if (y < 1940 || y > 2100 || m < 1 || m > 12 || day < 1 || day > 31) {
+    return { value: s, valid: false };
+  }
+  const testDate = new Date(Date.UTC(y, m - 1, day));
+  if (
+    testDate.getUTCFullYear() !== y ||
+    testDate.getUTCMonth() !== m - 1 ||
+    testDate.getUTCDate() !== day
+  ) {
+    return { value: s, valid: false };
+  }
+  const mm = String(m).padStart(2, '0');
+  const dd = String(day).padStart(2, '0');
+  return { value: `${y}-${mm}-${dd}`, valid: true };
+}
+
+function normalizeAlumniGender(raw: string): { value: 'L' | 'P' | ''; valid: boolean } {
+  const g = raw.trim().toLowerCase().replace(/\s+/g, '');
+  if (!g) return { value: '', valid: false };
+  if (['l', 'lk', 'laki-laki', 'lakilaki', 'pria', 'male', 'm'].includes(g)) return { value: 'L', valid: true };
+  if (['p', 'pr', 'perempuan', 'wanita', 'female', 'f'].includes(g)) return { value: 'P', valid: true };
+  return { value: '', valid: false };
+}
+
+function parseYearInt(raw: string): { value: number | null; valid: boolean } {
+  const s = raw.replace(/^'+/, '').trim();
+  if (!s || s === '-') return { value: null, valid: true };
+  if (!/^\d{4}$/.test(s)) return { value: null, valid: false };
+  const n = Number(s);
+  if (n < 1950 || n > 2100) return { value: null, valid: false };
+  return { value: n, valid: true };
+}
+
+function buildAlumniTemplateBlob(): Blob {
+  const wb = XLSX.utils.book_new();
+  const sampleRows: Record<string, unknown>[] = [
+    {
+      'NIS/NISN': '2022001 / 0081234567',
+      NIK: "'3529011205090001",
+      'Nama Lengkap': 'Ahmad Fauzi',
+      'Jenis Kelamin': 'L',
+      'Tempat Lahir': 'Sumenep',
+      'Tanggal Lahir': '2009-05-12',
+      'Nama Orang Tua': 'H. Rahman',
+      Alamat: 'Jl. Melati No. 10, Sumenep',
+      'Kelas Terakhir': 'IX-A',
+      'Tahun Masuk': 2022,
+      'Tahun Lulus': 2025,
+      'Tahun Ajaran': '2024/2025',
+    },
+    {
+      'NIS/NISN': '2022002 / 0087654321',
+      NIK: "'3529015508090002",
+      'Nama Lengkap': 'Siti Nurhaliza',
+      'Jenis Kelamin': 'P',
+      'Tempat Lahir': 'Pamekasan',
+      'Tanggal Lahir': '2009-08-15',
+      'Nama Orang Tua': 'Ibu Aminah',
+      Alamat: 'Desa Sukamaju RT 02/03',
+      'Kelas Terakhir': 'IX-B',
+      'Tahun Masuk': 2022,
+      'Tahun Lulus': 2025,
+      'Tahun Ajaran': '2024/2025',
+    },
+  ];
+  const wsData = XLSX.utils.json_to_sheet(sampleRows, {
+    header: ALUMNI_EXCEL_COLUMNS.map((c) => c.header),
+  });
+  wsData['!cols'] = ALUMNI_EXCEL_COLUMNS.map((c) => ({ wch: c.width }));
+  XLSX.utils.book_append_sheet(wb, wsData, 'Data Alumni');
+
+  const guideRows = [
+    { Kolom: 'NIS/NISN', Wajib: 'Ya', Keterangan: 'Isi format "NIS / NISN" (contoh: 2022001 / 0081234567) atau salah satu saja. Tidak boleh duplikat.' },
+    { Kolom: 'NIK', Wajib: 'Tidak', Keterangan: 'Jika diisi harus 16 digit angka. Awali tanda petik tunggal (\') agar angka tidak berubah di Excel.' },
+    { Kolom: 'Nama Lengkap', Wajib: 'Ya', Keterangan: 'Nama lengkap alumni sesuai ijazah (minimal 2 karakter).' },
+    { Kolom: 'Jenis Kelamin', Wajib: 'Ya', Keterangan: 'Isi L (Laki-laki) atau P (Perempuan).' },
+    { Kolom: 'Tempat Lahir', Wajib: 'Tidak', Keterangan: 'Kota/kabupaten tempat lahir.' },
+    { Kolom: 'Tanggal Lahir', Wajib: 'Tidak', Keterangan: 'Format YYYY-MM-DD (contoh: 2009-05-12) atau DD/MM/YYYY.' },
+    { Kolom: 'Nama Orang Tua', Wajib: 'Tidak', Keterangan: 'Nama ayah/ibu atau wali murid.' },
+    { Kolom: 'Alamat', Wajib: 'Tidak', Keterangan: 'Alamat lengkap domisili alumni.' },
+    { Kolom: 'Kelas Terakhir', Wajib: 'Tidak', Keterangan: 'Contoh: IX-A, XII-IPA 1, VI-A.' },
+    { Kolom: 'Tahun Masuk', Wajib: 'Tidak', Keterangan: 'Tahun masuk 4 digit (contoh: 2022).' },
+    { Kolom: 'Tahun Lulus', Wajib: 'Ya', Keterangan: 'Tahun lulus 4 digit (contoh: 2025). Harus >= Tahun Masuk jika diisi.' },
+    { Kolom: 'Tahun Ajaran', Wajib: 'Tidak', Keterangan: 'Contoh: 2024/2025.' },
+    { Kolom: 'Catatan', Wajib: '-', Keterangan: 'Hapus atau timpa 2 baris contoh di sheet "Data Alumni" sebelum mengunggah file.' },
+  ];
+  const wsGuide = XLSX.utils.json_to_sheet(guideRows);
+  wsGuide['!cols'] = [{ wch: 20 }, { wch: 10 }, { wch: 76 }];
+  XLSX.utils.book_append_sheet(wb, wsGuide, 'Petunjuk Pengisian');
+
+  const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
+  return new Blob([out], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+}
+
 function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1793,20 +1996,307 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
 
   // --- ALUMNI ---
   if (pathname === '/api/alumni' && method === 'GET') {
-    const list = await listCol<AlumniRecord>('alumni', 300);
+    const list = await listCol<AlumniRecord>('alumni', 1000);
     const q = (search.get('q') || '').trim().toLowerCase();
     const year = search.get('year');
-    return list.filter((a) => {
-      if (q && !`${a.full_name} ${a.nis} ${a.nisn}`.toLowerCase().includes(q)) return false;
-      if (year && String(a.graduation_year) !== year) return false;
-      return true;
-    }) as T;
+    return list
+      .filter((a) => {
+        if (
+          q &&
+          !`${a.full_name} ${a.nis} ${a.nisn} ${a.nik || ''} ${a.parent_name || ''} ${a.certificate_no || ''} ${a.last_rombel_name || ''} ${a.academic_year || ''}`
+            .toLowerCase()
+            .includes(q)
+        ) {
+          return false;
+        }
+        if (year && String(a.graduation_year) !== year) return false;
+        return true;
+      })
+      .sort((a, b) => (b.graduation_year - a.graduation_year) || a.full_name.localeCompare(b.full_name)) as T;
+  }
+
+  if (pathname === '/api/alumni/import/validate' && method === 'POST') {
+    if (user.role_key !== 'super_admin' && user.role_key !== 'admin_sekolah') {
+      throw new Error('Hanya Admin Sekolah atau Super Admin yang dapat mengimpor data alumni.');
+    }
+    const fd = options.body instanceof FormData ? options.body : null;
+    const file = fd?.get('file');
+    if (!(file instanceof File)) throw new Error('Pilih file Excel (.xlsx / .xls) terlebih dahulu.');
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type: 'array' });
+    if (!wb.SheetNames.length) throw new Error('File Excel kosong atau tidak dapat dibaca.');
+    const sheet = wb.Sheets[wb.SheetNames[0]];
+    const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '', raw: false });
+
+    const existing = await listCol<AlumniRecord>('alumni', 1000);
+    const existingNis = new Set(existing.map((a) => (a.nis || '').trim().toLowerCase()).filter(Boolean));
+    const existingNisn = new Set(existing.map((a) => (a.nisn || '').trim().toLowerCase()).filter(Boolean));
+    const seenNis = new Map<string, number>();
+    const seenNisn = new Map<string, number>();
+
+    const rows: Array<{
+      rowNum: number;
+      valid: boolean;
+      errors: string[];
+      data: {
+        nis_nisn_display: string;
+        nis: string;
+        nisn: string;
+        nik: string;
+        full_name: string;
+        gender: 'L' | 'P' | '';
+        raw_gender: string;
+        birth_place: string;
+        birth_date: string;
+        parent_name: string;
+        address: string;
+        last_rombel_name: string;
+        entry_year: number | null;
+        graduation_year: number | null;
+        academic_year: string;
+      };
+    }> = [];
+
+    rawRows.forEach((r, idx) => {
+      const rowNum = idx + 2;
+      const combinedNisNisn = readRowValueByAliases(r, 'NIS/NISN', ALUMNI_EXCEL_COLUMNS[0].aliases);
+      const sepNis = readRowValueByAliases(r, 'NIS', ['nis']);
+      const sepNisn = readRowValueByAliases(r, 'NISN', ['nisn']);
+      const { nis, nisn, display } = parseNisNisnCell(combinedNisNisn, sepNis, sepNisn);
+
+      const nik = readRowValueByAliases(r, 'NIK', ALUMNI_EXCEL_COLUMNS[1].aliases).replace(/\s+/g, '');
+      const full_name = readRowValueByAliases(r, 'Nama Lengkap', ALUMNI_EXCEL_COLUMNS[2].aliases);
+      const rawGender = readRowValueByAliases(r, 'Jenis Kelamin', ALUMNI_EXCEL_COLUMNS[3].aliases);
+      const birth_place = readRowValueByAliases(r, 'Tempat Lahir', ALUMNI_EXCEL_COLUMNS[4].aliases);
+      const rawBirthDate = readRowValueByAliases(r, 'Tanggal Lahir', ALUMNI_EXCEL_COLUMNS[5].aliases);
+      const parent_name = readRowValueByAliases(r, 'Nama Orang Tua', ALUMNI_EXCEL_COLUMNS[6].aliases);
+      const address = readRowValueByAliases(r, 'Alamat', ALUMNI_EXCEL_COLUMNS[7].aliases);
+      const last_rombel_name = readRowValueByAliases(r, 'Kelas Terakhir', ALUMNI_EXCEL_COLUMNS[8].aliases);
+      const rawEntryYear = readRowValueByAliases(r, 'Tahun Masuk', ALUMNI_EXCEL_COLUMNS[9].aliases);
+      const rawGradYear = readRowValueByAliases(r, 'Tahun Lulus', ALUMNI_EXCEL_COLUMNS[10].aliases);
+      const academic_year = readRowValueByAliases(r, 'Tahun Ajaran', ALUMNI_EXCEL_COLUMNS[11].aliases);
+
+      // Skip completely empty rows
+      if (
+        !display &&
+        !nik &&
+        !full_name &&
+        !rawGender &&
+        !birth_place &&
+        !rawBirthDate &&
+        !parent_name &&
+        !address &&
+        !last_rombel_name &&
+        !rawEntryYear &&
+        !rawGradYear &&
+        !academic_year
+      ) {
+        return;
+      }
+
+      const errors: string[] = [];
+
+      // NIS/NISN validation + duplicate checks
+      if (!nis && !nisn) {
+        errors.push('NIS/NISN wajib diisi');
+      }
+      if (nis && nis.length > 40) errors.push('NIS maksimal 40 karakter');
+      if (nisn && nisn.length > 40) errors.push('NISN maksimal 40 karakter');
+      if (nis) {
+        const key = nis.toLowerCase();
+        if (existingNis.has(key)) errors.push(`Duplikat NIS (${nis}) di database`);
+        else if (seenNis.has(key)) errors.push(`Duplikat NIS (${nis}) dalam file (baris #${seenNis.get(key)})`);
+        else seenNis.set(key, rowNum);
+      }
+      if (nisn) {
+        const key = nisn.toLowerCase();
+        if (existingNisn.has(key)) errors.push(`Duplikat NISN (${nisn}) di database`);
+        else if (seenNisn.has(key)) errors.push(`Duplikat NISN (${nisn}) dalam file (baris #${seenNisn.get(key)})`);
+        else seenNisn.set(key, rowNum);
+      }
+
+      // NIK optional, 16 digits if present
+      if (nik && nik !== '-') {
+        if (!/^\d{16}$/.test(nik)) {
+          errors.push(`NIK "${nik}" harus 16 digit angka`);
+        }
+      }
+
+      // Nama Lengkap
+      if (!full_name) errors.push('Nama Lengkap wajib diisi');
+      else if (full_name.length < 2) errors.push('Nama Lengkap terlalu pendek');
+      else if (full_name.length > 160) errors.push('Nama Lengkap maksimal 160 karakter');
+
+      // Jenis Kelamin
+      const genderRes = normalizeAlumniGender(rawGender);
+      if (!genderRes.valid) {
+        errors.push(rawGender ? `Jenis Kelamin "${rawGender}" harus L atau P` : 'Jenis Kelamin wajib diisi (L/P)');
+      }
+
+      // Tanggal Lahir
+      const birthDateRes = normalizeAlumniDate(rawBirthDate);
+      if (!birthDateRes.valid) {
+        errors.push(`Format Tanggal Lahir "${rawBirthDate}" tidak valid (gunakan YYYY-MM-DD atau DD/MM/YYYY)`);
+      }
+
+      // Tahun Masuk & Tahun Lulus
+      const entryYearRes = parseYearInt(rawEntryYear);
+      if (!entryYearRes.valid) {
+        errors.push(`Tahun Masuk "${rawEntryYear}" harus 4 digit (1950–2100)`);
+      }
+      const gradYearRes = parseYearInt(rawGradYear);
+      if (!rawGradYear || rawGradYear === '-') {
+        errors.push('Tahun Lulus wajib diisi');
+      } else if (!gradYearRes.valid || gradYearRes.value === null) {
+        errors.push(`Tahun Lulus "${rawGradYear}" harus 4 digit (1950–2100)`);
+      } else if (entryYearRes.valid && entryYearRes.value !== null && gradYearRes.value < entryYearRes.value) {
+        errors.push(`Tahun Lulus (${gradYearRes.value}) tidak boleh lebih kecil dari Tahun Masuk (${entryYearRes.value})`);
+      }
+
+      rows.push({
+        rowNum,
+        valid: errors.length === 0,
+        errors,
+        data: {
+          nis_nisn_display: display,
+          nis,
+          nisn,
+          nik: nik === '-' ? '' : nik,
+          full_name,
+          gender: genderRes.value,
+          raw_gender: rawGender,
+          birth_place: trunc(birth_place, 100),
+          birth_date: birthDateRes.value,
+          parent_name: trunc(parent_name, 160),
+          address: trunc(address, 300),
+          last_rombel_name: trunc(last_rombel_name, 60),
+          entry_year: entryYearRes.value,
+          graduation_year: gradYearRes.value,
+          academic_year: trunc(academic_year, 32),
+        },
+      });
+    });
+
+    if (rows.length === 0) {
+      throw new Error('Tidak ditemukan baris data alumni di file Excel. Pastikan header sesuai template.');
+    }
+
+    return {
+      total: rows.length,
+      validCount: rows.filter((r) => r.valid).length,
+      invalidCount: rows.filter((r) => !r.valid).length,
+      rows,
+    } as T;
+  }
+
+  if (pathname === '/api/alumni/import/commit' && method === 'POST') {
+    if (user.role_key !== 'super_admin' && user.role_key !== 'admin_sekolah') {
+      throw new Error('Hanya Admin Sekolah atau Super Admin yang dapat mengimpor data alumni.');
+    }
+    const body = parseBody(options.body);
+    const inputRows = Array.isArray(body.rows) ? body.rows : [];
+    const existing = await listCol<AlumniRecord>('alumni', 1000);
+    const existingNis = new Set(existing.map((a) => (a.nis || '').trim().toLowerCase()).filter(Boolean));
+    const existingNisn = new Set(existing.map((a) => (a.nisn || '').trim().toLowerCase()).filter(Boolean));
+
+    const toWrite: Array<{ docId: number; payload: Record<string, unknown>; meta: { rowNum: number; nis: string; nisn: string; full_name: string } }> = [];
+    const failedErrors: Array<{ rowNum: number; nis: string; nisn: string; full_name: string; reason: string }> = [];
+    const baseId = Date.now() * 1000;
+
+    for (let i = 0; i < inputRows.length; i++) {
+      const item = (inputRows[i] || {}) as { rowNum?: number; data?: Record<string, unknown> };
+      const rowNum = Number(item.rowNum || i + 2);
+      const d = (item.data || item) as Record<string, unknown>;
+      const nis = trunc(d.nis, 40);
+      const nisn = trunc(d.nisn, 40);
+      const full_name = trunc(d.full_name, 160);
+      const gender = d.gender === 'P' ? 'P' : d.gender === 'L' ? 'L' : '';
+      const gradYear = Number(d.graduation_year);
+      const entryYear = d.entry_year === null || d.entry_year === undefined || d.entry_year === '' ? null : Number(d.entry_year);
+
+      const fail = (reason: string) => failedErrors.push({ rowNum, nis, nisn, full_name, reason });
+
+      if (!nis && !nisn) { fail('NIS/NISN kosong'); continue; }
+      if (!full_name) { fail('Nama Lengkap kosong'); continue; }
+      if (gender !== 'L' && gender !== 'P') { fail('Jenis Kelamin harus L atau P'); continue; }
+      if (!Number.isInteger(gradYear) || gradYear < 1950 || gradYear > 2100) { fail('Tahun Lulus tidak valid'); continue; }
+      if (nis && existingNis.has(nis.toLowerCase())) { fail(`Duplikat NIS (${nis}) di database`); continue; }
+      if (nisn && existingNisn.has(nisn.toLowerCase())) { fail(`Duplikat NISN (${nisn}) di database`); continue; }
+
+      if (nis) existingNis.add(nis.toLowerCase());
+      if (nisn) existingNisn.add(nisn.toLowerCase());
+
+      const id = baseId + i;
+      toWrite.push({
+        docId: id,
+        meta: { rowNum, nis, nisn, full_name },
+        payload: {
+          id,
+          student_id: 0,
+          nis,
+          nisn,
+          nik: trunc(d.nik, 40),
+          full_name,
+          gender,
+          birth_place: trunc(d.birth_place, 100),
+          birth_date: trunc(d.birth_date, 32),
+          parent_name: trunc(d.parent_name, 160),
+          entry_year: entryYear && Number.isInteger(entryYear) ? entryYear : null,
+          graduation_year: gradYear,
+          academic_year: trunc(d.academic_year, 32),
+          last_rombel_name: trunc(d.last_rombel_name, 60),
+          certificate_no: '',
+          skl_no: '',
+          phone: '',
+          email: '',
+          address: trunc(d.address, 300),
+          current_activity: '',
+          createdBy: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+
+    let successCount = 0;
+    const CHUNK = 400;
+    for (let start = 0; start < toWrite.length; start += CHUNK) {
+      const slice = toWrite.slice(start, start + CHUNK);
+      try {
+        const batch = writeBatch(db);
+        for (const w of slice) {
+          batch.set(doc(db, 'alumni', String(w.docId)), w.payload);
+        }
+        await batch.commit();
+        successCount += slice.length;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal menyimpan batch ke database.';
+        for (const w of slice) {
+          failedErrors.push({
+            rowNum: w.meta.rowNum,
+            nis: w.meta.nis,
+            nisn: w.meta.nisn,
+            full_name: w.meta.full_name,
+            reason: msg,
+          });
+        }
+      }
+    }
+
+    if (successCount > 0) {
+      await logActivity(user, 'IMPORT', 'ALUMNI', `Mengimpor ${successCount} data alumni dari Excel (${failedErrors.length} gagal).`);
+    }
+    return {
+      successCount,
+      failedCount: failedErrors.length,
+      errors: failedErrors,
+    } as T;
   }
 
   const alumniIdMatch = pathname.match(/^\/api\/alumni\/(\d+)$/);
   if (alumniIdMatch && method === 'PUT') {
     const body = parseBody(options.body);
-    await updateDoc(doc(db, 'alumni', alumniIdMatch[1]), {
+    const updatePayload: Record<string, unknown> = {
       phone: trunc(body.phone, 40),
       email: trunc(body.email, 140),
       address: trunc(body.address, 300),
@@ -1814,7 +2304,17 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
       certificate_no: trunc(body.certificate_no, 80),
       skl_no: trunc(body.skl_no, 80),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (Object.prototype.hasOwnProperty.call(body, 'nik')) updatePayload.nik = trunc(body.nik, 40);
+    if (Object.prototype.hasOwnProperty.call(body, 'birth_place')) updatePayload.birth_place = trunc(body.birth_place, 100);
+    if (Object.prototype.hasOwnProperty.call(body, 'birth_date')) updatePayload.birth_date = trunc(body.birth_date, 32);
+    if (Object.prototype.hasOwnProperty.call(body, 'parent_name')) updatePayload.parent_name = trunc(body.parent_name, 160);
+    if (Object.prototype.hasOwnProperty.call(body, 'academic_year')) updatePayload.academic_year = trunc(body.academic_year, 32);
+    if (Object.prototype.hasOwnProperty.call(body, 'entry_year')) {
+      const ey = body.entry_year === '' || body.entry_year === null ? null : Number(body.entry_year);
+      updatePayload.entry_year = ey && Number.isInteger(ey) ? ey : null;
+    }
+    await updateDoc(doc(db, 'alumni', alumniIdMatch[1]), updatePayload);
     return { ok: true } as T;
   }
 
@@ -2190,19 +2690,35 @@ export async function firebaseApiDownload(rawUrl: string, fallbackFilename: stri
     return;
   }
 
+  if (pathname === '/api/alumni/import/template') {
+    triggerDownload(buildAlumniTemplateBlob(), fallbackFilename);
+    return;
+  }
+
   if (pathname === '/api/alumni/export') {
-    const alumni = await listCol<AlumniRecord>('alumni', 300);
+    const alumni = await listCol<AlumniRecord>('alumni', 1000);
     const rows = alumni.map((a) => ({
+      'NIS/NISN': [a.nis, a.nisn].filter(Boolean).join(' / '),
       NIS: a.nis,
       NISN: a.nisn,
+      NIK: a.nik || '',
       'Nama Lengkap': a.full_name,
-      JK: a.gender,
+      'Jenis Kelamin': a.gender,
+      'Tempat Lahir': a.birth_place || '',
+      'Tanggal Lahir': a.birth_date || '',
+      'Nama Orang Tua': a.parent_name || '',
+      Alamat: a.address || '',
+      'Kelas Terakhir': a.last_rombel_name || '',
+      'Tahun Masuk': a.entry_year ?? '',
       'Tahun Lulus': a.graduation_year,
-      Rombel: a.last_rombel_name,
-      'No Ijazah': a.certificate_no,
-      Aktivitas: a.current_activity,
+      'Tahun Ajaran': a.academic_year || '',
+      'No Ijazah': a.certificate_no || '',
+      'No SKL': a.skl_no || '',
+      'No HP': a.phone || '',
+      Email: a.email || '',
+      Aktivitas: a.current_activity || '',
     }));
-    triggerDownload(buildWorkbookBlob(rows, 'Alumni'), fallbackFilename);
+    triggerDownload(buildWorkbookBlob(rows, 'Data Alumni'), fallbackFilename);
     return;
   }
 
