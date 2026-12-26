@@ -15,7 +15,12 @@ import {
   ClipboardCheck,
   Copy,
   Download,
+  ExternalLink,
+  Inbox,
+  Link2,
   Loader2,
+  Lock,
+  LockOpen,
   MessageCircle,
   Pencil,
   Printer,
@@ -29,10 +34,12 @@ import { buildWaLink, normalizeIndonesianPhone } from '../../lib/whatsapp';
 import type {
   AlumniRecord,
   SchoolProfile,
+  TracerFormConfig,
   TracerStudyIncome,
   TracerStudyRecord,
   TracerStudyRelevance,
   TracerStudyStatus,
+  TracerSubmissionRecord,
 } from '../../types';
 import { useToast } from '../ui/ToastProvider';
 
@@ -157,13 +164,25 @@ export function AlumniTracerStudy({ school, onAlumniUpdated }: AlumniTracerStudy
   const [year, setYear] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [form, setForm] = useState<TracerFormState | null>(null);
+  const [formConfig, setFormConfig] = useState<TracerFormConfig | null>(null);
+  const [togglingForm, setTogglingForm] = useState(false);
+  const [submissions, setSubmissions] = useState<TracerSubmissionRecord[]>([]);
+  const [manualMatchMap, setManualMatchMap] = useState<Record<string, number>>({});
+  const [processingSubId, setProcessingSubId] = useState<string | null>(null);
+  const [bulkApproving, setBulkApproving] = useState(false);
 
   const load = async () => {
     setLoading(true);
     try {
-      const res = await apiFetch<TracerResponse>('/api/tracer-study');
+      const [res, cfg, subs] = await Promise.all([
+        apiFetch<TracerResponse>('/api/tracer-study'),
+        apiFetch<TracerFormConfig>('/api/tracer-study/config').catch(() => null),
+        apiFetch<TracerSubmissionRecord[]>('/api/tracer-study/submissions').catch(() => []),
+      ]);
       setAlumni(res.alumni || []);
       setRecords(res.records || []);
+      if (cfg) setFormConfig(cfg);
+      setSubmissions(Array.isArray(subs) ? subs : []);
     } catch (err) {
       notify('error', 'Gagal Memuat Tracer Study', err instanceof Error ? err.message : 'Terjadi kesalahan.');
     } finally {
@@ -347,56 +366,390 @@ export function AlumniTracerStudy({ school, onAlumniUpdated }: AlumniTracerStudy
   };
 
   const schoolName = school?.name?.trim() || 'Sekolah/Madrasah';
+  const baseOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const publicFormUrl = `${baseOrigin}/?tracer=1`;
 
-  const buildSurveyWaMessage = (alumniName?: string, gradYear?: number) => {
-    const greeting = alumniName
-      ? `Halo *${alumniName}*${gradYear ? ` (Lulusan ${gradYear})` : ''},`
-      : `Halo Sahabat Alumni,`;
+  const buildPersonalFormUrl = (a: AlumniRecord) => {
+    const p = new URLSearchParams();
+    p.set('tracer', '1');
+    p.set('alumni', String(a.id));
+    if (a.full_name) p.set('nama', a.full_name);
+    if (a.graduation_year) p.set('tahun', String(a.graduation_year));
+    if (a.last_rombel_name) p.set('rombel', a.last_rombel_name);
+    const nisVal = a.nis || a.nisn;
+    if (nisVal) p.set('nis', nisVal);
+    return `${baseOrigin}/?${p.toString()}`;
+  };
+
+  const buildSurveyWaMessage = (alumniRecord?: AlumniRecord) => {
+    if (alumniRecord) {
+      const link = buildPersonalFormUrl(alumniRecord);
+      return [
+        `Assalamu'alaikum Wr. Wb.`,
+        `Halo *${alumniRecord.full_name}* (Lulusan ${alumniRecord.graduation_year}),`,
+        ``,
+        `Kami dari *${schoolName}* memohon kesediaannya untuk mengisi *Tracer Study Alumni* (cukup 1–2 menit) melalui link berikut:`,
+        `${link}`,
+        ``,
+        `Terima kasih atas partisipasinya. Sukses selalu!`,
+      ].join('\n');
+    }
     return [
       `Assalamu'alaikum Wr. Wb.`,
-      greeting,
+      `Halo Sahabat Alumni *${schoolName}*,`,
       ``,
-      `Kami dari *${schoolName}* sedang melakukan *Tracer Study Alumni* untuk pendataan dan peningkatan mutu pendidikan. Mohon kesediaannya membalas pesan ini dengan format:`,
-      ``,
-      `1. Nama Lengkap:`,
-      `2. Tahun Lulus:`,
-      `3. Status Saat Ini (Melanjutkan Studi / Bekerja / Wirausaha / Kursus / Belum Bekerja):`,
-      `4. Nama Kampus / Sekolah / Perusahaan / Usaha:`,
-      `5. Jurusan / Jabatan / Bidang:`,
-      `6. Kota Domisili Saat Ini:`,
-      `7. Tingkat Kepuasan terhadap ${schoolName} (1-5):`,
-      `8. Saran / Masukan:`,
+      `Untuk pendataan dan peningkatan mutu pendidikan, mohon kesediaannya mengisi *Formulir Tracer Study Alumni* melalui link berikut:`,
+      `${publicFormUrl}`,
       ``,
       `Terima kasih atas partisipasinya. Sukses selalu!`,
     ].join('\n');
   };
 
-  const handleCopyQuestionnaire = async () => {
+  const handleCopyPublicLink = async () => {
     try {
-      await navigator.clipboard.writeText(buildSurveyWaMessage());
-      notify('success', 'Format Disalin', 'Teks kuesioner Tracer Study WA siap ditempel ke grup alumni.');
+      await navigator.clipboard.writeText(publicFormUrl);
+      notify('success', 'Link Disalin', 'Link formulir Tracer Study siap dibagikan ke alumni.');
     } catch {
-      notify('warning', 'Tidak Dapat Menyalin', 'Silakan salin manual dari pesan WhatsApp alumni.');
+      notify('warning', 'Tidak Dapat Menyalin', `Silakan salin manual: ${publicFormUrl}`);
     }
   };
 
+  const handleCopyQuestionnaire = async () => {
+    try {
+      await navigator.clipboard.writeText(buildSurveyWaMessage());
+      notify('success', 'Pesan WA Disalin', 'Pesan beserta link formulir Tracer Study siap ditempel ke grup WA alumni.');
+    } catch {
+      notify('warning', 'Tidak Dapat Menyalin', 'Silakan salin link formulir secara manual.');
+    }
+  };
+
+  const handleToggleFormOpen = async (nextOpen: boolean) => {
+    setTogglingForm(true);
+    try {
+      const saved = await apiFetch<TracerFormConfig>('/api/tracer-study/config', {
+        method: 'PUT',
+        body: JSON.stringify({
+          school_name: schoolName,
+          school_logo_url: school?.logo_url || formConfig?.school_logo_url || '',
+          is_open: nextOpen,
+          welcome_message:
+            formConfig?.welcome_message ||
+            'Mohon luangkan 1–2 menit untuk mengisi pendataan lulusan demi peningkatan mutu pendidikan kami.',
+        }),
+      });
+      setFormConfig(saved);
+      notify(
+        'success',
+        nextOpen ? 'Formulir Dibuka' : 'Formulir Ditutup',
+        nextOpen
+          ? 'Alumni sekarang dapat mengisi dan mengirim jawaban melalui link.'
+          : 'Pengisian baru melalui link publik sementara dinonaktifkan.'
+      );
+    } catch (err) {
+      notify('error', 'Gagal Memperbarui Status', err instanceof Error ? err.message : 'Terjadi kesalahan.');
+    } finally {
+      setTogglingForm(false);
+    }
+  };
+
+  const findMatchedAlumniId = (sub: TracerSubmissionRecord): number | null => {
+    if (manualMatchMap[sub.id]) return manualMatchMap[sub.id];
+    if (sub.alumni_id && alumni.some((a) => a.id === sub.alumni_id)) return sub.alumni_id;
+    const rawId = (sub.nis_nisn || '').trim().toLowerCase();
+    if (rawId) {
+      const tokens = rawId.split(/[/|;\s]+/).filter(Boolean);
+      const byId = alumni.find((a) => {
+        const nis = (a.nis || '').trim().toLowerCase();
+        const nisn = (a.nisn || '').trim().toLowerCase();
+        return (nis && tokens.includes(nis)) || (nisn && tokens.includes(nisn));
+      });
+      if (byId) return byId.id;
+    }
+    const nameNorm = (sub.full_name || '').trim().toLowerCase();
+    if (nameNorm) {
+      const byNameYear = alumni.find(
+        (a) => a.full_name.trim().toLowerCase() === nameNorm && a.graduation_year === sub.graduation_year
+      );
+      if (byNameYear) return byNameYear.id;
+      const byNameOnly = alumni.filter((a) => a.full_name.trim().toLowerCase() === nameNorm);
+      if (byNameOnly.length === 1) return byNameOnly[0].id;
+    }
+    return null;
+  };
+
+  const handleApproveSubmission = async (sub: TracerSubmissionRecord) => {
+    const targetAlumniId = findMatchedAlumniId(sub);
+    if (!targetAlumniId) {
+      notify('warning', 'Pilih Alumni', 'Pilih data alumni yang sesuai pada dropdown sebelum menyetujui kiriman ini.');
+      return;
+    }
+    setProcessingSubId(sub.id);
+    try {
+      await apiFetch(`/api/tracer-study/submissions/${sub.id}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({ alumni_id: targetAlumniId }),
+      });
+      notify('success', 'Kiriman Disetujui', `Data tracer study ${sub.full_name} berhasil masuk ke rekap.`);
+      await load();
+      if (onAlumniUpdated) onAlumniUpdated();
+    } catch (err) {
+      notify('error', 'Gagal Menyetujui', err instanceof Error ? err.message : 'Terjadi kesalahan.');
+    } finally {
+      setProcessingSubId(null);
+    }
+  };
+
+  const handleRejectSubmission = async (sub: TracerSubmissionRecord) => {
+    setProcessingSubId(sub.id);
+    try {
+      await apiFetch(`/api/tracer-study/submissions/${sub.id}`, { method: 'DELETE' });
+      notify('info', 'Kiriman Dihapus', `Kiriman dari ${sub.full_name} telah dihapus dari kotak masuk.`);
+      setSubmissions((prev) => prev.filter((x) => x.id !== sub.id));
+    } catch (err) {
+      notify('error', 'Gagal Menghapus', err instanceof Error ? err.message : 'Terjadi kesalahan.');
+    } finally {
+      setProcessingSubId(null);
+    }
+  };
+
+  const handleBulkApproveMatched = async () => {
+    const matched = submissions
+      .map((sub) => ({ sub, targetId: findMatchedAlumniId(sub) }))
+      .filter((x): x is { sub: TracerSubmissionRecord; targetId: number } => Boolean(x.targetId));
+    if (matched.length === 0) {
+      notify('warning', 'Belum Ada yang Cocok', 'Tidak ada kiriman yang cocok otomatis dengan data alumni.');
+      return;
+    }
+    setBulkApproving(true);
+    let ok = 0;
+    let fail = 0;
+    for (const item of matched) {
+      try {
+        await apiFetch(`/api/tracer-study/submissions/${item.sub.id}/approve`, {
+          method: 'POST',
+          body: JSON.stringify({ alumni_id: item.targetId }),
+        });
+        ok++;
+      } catch {
+        fail++;
+      }
+    }
+    setBulkApproving(false);
+    await load();
+    if (onAlumniUpdated) onAlumniUpdated();
+    notify(
+      fail > 0 ? 'warning' : 'success',
+      'Proses Massal Selesai',
+      `${ok} kiriman disetujui${fail > 0 ? `, ${fail} gagal` : ''}.`
+    );
+  };
+
+  const matchedCount = submissions.filter((s) => Boolean(findMatchedAlumniId(s))).length;
+  const isFormOpen = formConfig?.is_open !== false;
   const labels = form ? getInstitutionLabel(form.status_category) : null;
 
   return (
     <div className="space-y-6">
+      {/* Public Form Link Banner */}
+      <div className="no-print bg-white border border-emerald-200 rounded-xl p-4 sm:p-5 shadow-xs space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
+              <Link2 className="w-5 h-5 text-emerald-700" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-bold text-[#0F2540]">Link Formulir Publik Tracer Study</h3>
+                <span
+                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
+                    isFormOpen
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                  }`}
+                >
+                  {isFormOpen ? 'Sedang Dibuka' : 'Ditutup'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Alumni cukup klik link ini untuk mengisi tanpa perlu login. Jawaban masuk ke kotak tinjauan admin sebelum digabung ke database.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={togglingForm}
+            onClick={() => handleToggleFormOpen(!isFormOpen)}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-lg border inline-flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-60 ${
+              isFormOpen
+                ? 'bg-white text-amber-800 border-amber-300 hover:bg-amber-50'
+                : 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
+            }`}
+          >
+            {togglingForm ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : isFormOpen ? (
+              <Lock className="w-3.5 h-3.5" />
+            ) : (
+              <LockOpen className="w-3.5 h-3.5" />
+            )}
+            {isFormOpen ? 'Tutup Formulir' : 'Buka Formulir'}
+          </button>
+        </div>
+
+        <div className="flex flex-col md:flex-row gap-2">
+          <input
+            readOnly
+            value={publicFormUrl}
+            onFocus={(e) => e.currentTarget.select()}
+            className="flex-1 px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-lg text-slate-700"
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCopyPublicLink}
+              className="px-3 py-2 text-xs font-semibold text-white bg-[#0F2540] hover:bg-[#19385f] rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5" /> Salin Link
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyQuestionnaire}
+              className="px-3 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <MessageCircle className="w-3.5 h-3.5" /> Salin Pesan WA Grup
+            </button>
+            <a
+              href={publicFormUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5"
+            >
+              <ExternalLink className="w-3.5 h-3.5" /> Pratinjau Form
+            </a>
+          </div>
+        </div>
+      </div>
+
+      {/* Pending Submissions Inbox */}
+      {submissions.length > 0 && (
+        <div className="no-print bg-amber-50/60 border border-amber-200 rounded-xl overflow-hidden">
+          <div className="px-4 py-3 bg-amber-100/70 border-b border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-bold text-amber-900">
+              <Inbox className="w-4 h-4" />
+              Kiriman Formulir Baru ({submissions.length} Menunggu Verifikasi)
+            </div>
+            {matchedCount >= 2 && (
+              <button
+                type="button"
+                disabled={bulkApproving}
+                onClick={handleBulkApproveMatched}
+                className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                {bulkApproving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                Setujui Semua yang Cocok ({matchedCount})
+              </button>
+            )}
+          </div>
+          <div className="overflow-x-auto bg-white">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="px-3 py-2.5 font-semibold">Pengirim (Form)</th>
+                  <th className="px-3 py-2.5 font-semibold">Status &amp; Instansi</th>
+                  <th className="px-3 py-2.5 font-semibold">Kontak / Kepuasan</th>
+                  <th className="px-3 py-2.5 font-semibold min-w-[210px]">Cocokkan dengan Alumni</th>
+                  <th className="px-3 py-2.5 font-semibold text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {submissions.map((sub) => {
+                  const matchedId = findMatchedAlumniId(sub);
+                  const busy = processingSubId === sub.id || bulkApproving;
+                  return (
+                    <tr key={sub.id}>
+                      <td className="px-3 py-2.5">
+                        <p className="font-semibold text-[#0F2540]">{sub.full_name}</p>
+                        <p className="text-[11px] text-slate-500">
+                          Lulus {sub.graduation_year}
+                          {sub.last_rombel_name ? ` · ${sub.last_rombel_name}` : ''}
+                          {sub.nis_nisn ? ` · ${sub.nis_nisn}` : ''}
+                        </p>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <span className={`inline-block px-2 py-0.5 text-[10px] font-semibold border rounded-md ${STATUS_BADGE[sub.status_category]}`}>
+                          {sub.status_category}
+                        </span>
+                        <p className="text-[11px] text-slate-700 mt-0.5">
+                          {[sub.institution_name, sub.major_or_role].filter(Boolean).join(' · ') || '-'}
+                        </p>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <p className="font-mono text-slate-700">{sub.phone || '-'}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {sub.satisfaction > 0 ? `★ ${sub.satisfaction}/5` : '-'}
+                          {sub.city ? ` · ${sub.city}` : ''}
+                        </p>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <select
+                          value={matchedId ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value ? Number(e.target.value) : 0;
+                            setManualMatchMap((prev) => ({ ...prev, [sub.id]: val }));
+                          }}
+                          className={`w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white ${
+                            matchedId ? 'border-emerald-300 text-slate-800' : 'border-amber-300 text-amber-900'
+                          }`}
+                        >
+                          <option value="">— Pilih data alumni —</option>
+                          {alumni.map((al) => (
+                            <option key={al.id} value={al.id}>
+                              {al.full_name} ({al.graduation_year}{al.nis ? ` · ${al.nis}` : ''})
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={busy || !matchedId}
+                            onClick={() => handleApproveSubmission(sub)}
+                            className="px-2.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            {processingSubId === sub.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            )}
+                            Setujui
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleRejectSubmission(sub)}
+                            title="Hapus kiriman ini"
+                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* Header actions for Tracer Study */}
       <div className="no-print flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-600">
           Pemetaan kelanjutan studi, pekerjaan, wirausaha, serta umpan balik alumni terhadap mutu {schoolName}.
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleCopyQuestionnaire}
-            className="px-3.5 py-2 text-sm font-medium bg-white border border-slate-200 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Copy className="w-4 h-4 text-slate-600" /> Salin Kuesioner WA
-          </button>
           <button
             type="button"
             onClick={() =>
@@ -578,7 +931,7 @@ export function AlumniTracerStudy({ school, onAlumniUpdated }: AlumniTracerStudy
                   const rawPhone = rec?.phone || a.phone || '';
                   const normalizedPhone = normalizeIndonesianPhone(rawPhone);
                   const waUrl = normalizedPhone
-                    ? buildWaLink(rawPhone, buildSurveyWaMessage(a.full_name, a.graduation_year))
+                    ? buildWaLink(rawPhone, buildSurveyWaMessage(a))
                     : '';
 
                   return (

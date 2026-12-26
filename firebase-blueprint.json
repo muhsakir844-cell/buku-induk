@@ -385,6 +385,56 @@
       },
       "required": ["id", "alumni_id", "alumni_name", "graduation_year", "status_category", "createdBy", "createdAt", "updatedAt"]
     },
+    "TracerFormConfig": {
+      "title": "TracerFormConfig",
+      "description": "Konfigurasi publik non-PII untuk tampilan formulir Tracer Study alumni.",
+      "type": "object",
+      "properties": {
+        "school_name": { "type": "string", "maxLength": 160 },
+        "school_logo_url": { "type": "string", "maxLength": 48000 },
+        "is_open": { "type": "boolean" },
+        "welcome_message": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["school_name", "is_open", "updatedAt"]
+    },
+    "TracerSubmissionRecord": {
+      "title": "TracerSubmissionRecord",
+      "description": "Kiriman publik tracer study dari alumni yang menunggu verifikasi admin (write-only untuk publik).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "alumni_id": { "type": ["number", "null"] },
+        "nis_nisn": { "type": "string", "maxLength": 60 },
+        "full_name": { "type": "string", "maxLength": 160 },
+        "graduation_year": { "type": "number" },
+        "last_rombel_name": { "type": "string", "maxLength": 60 },
+        "status_category": {
+          "type": "string",
+          "enum": ["Melanjutkan Studi", "Bekerja", "Wirausaha", "Kursus / Pelatihan", "Belum Bekerja", "Lainnya"]
+        },
+        "institution_name": { "type": "string", "maxLength": 180 },
+        "major_or_role": { "type": "string", "maxLength": 160 },
+        "entry_year_or_start": { "type": "string", "maxLength": 40 },
+        "city": { "type": "string", "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 140 },
+        "relevance": {
+          "type": "string",
+          "enum": ["", "Sangat Relevan", "Relevan", "Cukup", "Kurang Relevan"]
+        },
+        "satisfaction": { "type": "number", "minimum": 0, "maximum": 5 },
+        "monthly_income": {
+          "type": "string",
+          "enum": ["", "Belum Berpenghasilan", "< Rp 1.500.000", "Rp 1.500.000 - Rp 3.000.000", "Rp 3.000.000 - Rp 5.000.000", "> Rp 5.000.000"]
+        },
+        "survey_date": { "type": "string", "maxLength": 32 },
+        "feedback": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "full_name", "graduation_year", "status_category", "status", "createdAt"]
+    },
     "StudentCardRecord": {
       "title": "StudentCardRecord",
       "description": "Riwayat penerbitan kartu pelajar QR.",
@@ -506,6 +556,14 @@
     "/tracer_study/{tracerId}": {
       "schema": { "$ref": "#/entities/TracerStudyRecord" },
       "description": "Koleksi data tracer study penelusuran lulusan alumni."
+    },
+    "/public_config/tracer_form": {
+      "schema": { "$ref": "#/entities/TracerFormConfig" },
+      "description": "Konfigurasi publik formulir Tracer Study alumni."
+    },
+    "/tracer_submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/TracerSubmissionRecord" },
+      "description": "Antrean kiriman formulir publik Tracer Study dari alumni (hanya dapat dibaca admin)."
     },
     "/student_cards/{cardId}": {
       "schema": { "$ref": "#/entities/StudentCardRecord" },

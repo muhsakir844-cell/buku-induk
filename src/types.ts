@@ -319,6 +319,36 @@ export interface TracerStudyRecord {
   updated_at?: string;
 }
 
+export interface TracerFormConfig {
+  school_name: string;
+  school_logo_url?: string;
+  is_open: boolean;
+  welcome_message?: string;
+}
+
+export interface TracerSubmissionRecord {
+  id: string;
+  alumni_id?: number | null;
+  nis_nisn?: string;
+  full_name: string;
+  graduation_year: number;
+  last_rombel_name?: string;
+  status_category: TracerStudyStatus;
+  institution_name: string;
+  major_or_role: string;
+  entry_year_or_start: string;
+  city: string;
+  phone: string;
+  email: string;
+  relevance: TracerStudyRelevance;
+  satisfaction: number;
+  monthly_income: TracerStudyIncome;
+  survey_date: string;
+  feedback: string;
+  status: 'pending';
+  created_at?: string;
+}
+
 export interface StudentCardRecord {
   id: number;
   student_id: number;

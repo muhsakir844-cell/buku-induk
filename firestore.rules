@@ -371,6 +371,35 @@ service cloud.firestore {
         && optStr(data, 'feedback', 500);
     }
 
+    function isValidTracerFormConfig(data) {
+      return data.school_name is string && data.school_name.size() >= 1 && data.school_name.size() <= 160
+        && isSafeImageField(data, 'school_logo_url')
+        && data.is_open is bool
+        && optStr(data, 'welcome_message', 400);
+    }
+
+    function isValidTracerSubmission(data) {
+      return data.id is string && data.id.size() >= 8 && data.id.size() <= 64
+        && optNum(data, 'alumni_id')
+        && optStr(data, 'nis_nisn', 60)
+        && data.full_name is string && data.full_name.size() >= 2 && data.full_name.size() <= 160
+        && data.graduation_year is number && data.graduation_year >= 1950 && data.graduation_year <= 2100
+        && optStr(data, 'last_rombel_name', 60)
+        && data.status_category in ['Melanjutkan Studi', 'Bekerja', 'Wirausaha', 'Kursus / Pelatihan', 'Belum Bekerja', 'Lainnya']
+        && optStr(data, 'institution_name', 180)
+        && optStr(data, 'major_or_role', 160)
+        && optStr(data, 'entry_year_or_start', 40)
+        && optStr(data, 'city', 100)
+        && optStr(data, 'phone', 40)
+        && optStr(data, 'email', 140)
+        && (!('relevance' in data) || data.relevance in ['', 'Sangat Relevan', 'Relevan', 'Cukup', 'Kurang Relevan'])
+        && (!('satisfaction' in data) || (data.satisfaction is number && data.satisfaction >= 0 && data.satisfaction <= 5))
+        && (!('monthly_income' in data) || data.monthly_income in ['', 'Belum Berpenghasilan', '< Rp 1.500.000', 'Rp 1.500.000 - Rp 3.000.000', 'Rp 3.000.000 - Rp 5.000.000', '> Rp 5.000.000'])
+        && optStr(data, 'survey_date', 32)
+        && optStr(data, 'feedback', 500)
+        && data.status == 'pending';
+    }
+
     function isValidStudentCard(data) {
       return data.id is number
         && data.student_id is number
@@ -725,6 +754,30 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['alumni_name', 'graduation_year', 'status_category', 'institution_name', 'major_or_role', 'entry_year_or_start', 'city', 'phone', 'email', 'relevance', 'satisfaction', 'monthly_income', 'survey_date', 'feedback', 'updatedAt'])
         && isAdmin();
       allow delete: if isValidId(tracerId) && isAdmin();
+    }
+
+    match /public_config/{docId} {
+      allow get: if isValidId(docId) && docId == 'tracer_form';
+      allow create, update: if isValidId(docId) && docId == 'tracer_form'
+        && isVerified() && isAdmin()
+        && isValidTracerFormConfig(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().keys().hasAll(['school_name', 'is_open', 'updatedAt'])
+        && incoming().keys().hasOnly(['school_name', 'school_logo_url', 'is_open', 'welcome_message', 'updatedAt']);
+      allow delete: if isValidId(docId) && docId == 'tracer_form' && isAdmin();
+    }
+
+    match /tracer_submissions/{subId} {
+      allow get: if isValidId(subId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(subId)
+        && isValidTracerSubmission(incoming())
+        && incoming().id == subId
+        && incoming().createdAt == request.time
+        && incoming().keys().hasAll(['id', 'full_name', 'graduation_year', 'status_category', 'status', 'createdAt'])
+        && incoming().keys().hasOnly(['id', 'alumni_id', 'nis_nisn', 'full_name', 'graduation_year', 'last_rombel_name', 'status_category', 'institution_name', 'major_or_role', 'entry_year_or_start', 'city', 'phone', 'email', 'relevance', 'satisfaction', 'monthly_income', 'survey_date', 'feedback', 'status', 'createdAt'])
+        && (!exists(/databases/$(database)/documents/public_config/tracer_form) || get(/databases/$(database)/documents/public_config/tracer_form).data.is_open == true);
+      allow delete: if isValidId(subId) && isAdmin();
     }
 
     match /student_cards/{cardId} {

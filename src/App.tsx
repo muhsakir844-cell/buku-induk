@@ -22,6 +22,7 @@ import { BackupModule } from './components/modules/BackupModule';
 import { SchoolSettingsModule } from './components/modules/SchoolSettingsModule';
 import { UsersModule } from './components/modules/UsersModule';
 import { ActivityLogsModule } from './components/modules/ActivityLogsModule';
+import { PublicTracerFormPage } from './components/PublicTracerFormPage';
 import type { AcademicYear, NavModule, SchoolProfile, Semester } from './types';
 
 function BukuIndukApp() {
@@ -160,11 +161,19 @@ function BukuIndukApp() {
 }
 
 export default function App() {
+  const isPublicTracer =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('tracer') === '1';
+
   return (
     <ErrorBoundary>
-      <ToastProvider>
-        <BukuIndukApp />
-      </ToastProvider>
+      {isPublicTracer ? (
+        <PublicTracerFormPage />
+      ) : (
+        <ToastProvider>
+          <BukuIndukApp />
+        </ToastProvider>
+      )}
     </ErrorBoundary>
   );
 }

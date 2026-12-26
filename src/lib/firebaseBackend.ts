@@ -51,10 +51,12 @@ import type {
   StudentRombelHistory,
   StudentStatus,
   StudentTransfer,
+  TracerFormConfig,
   TracerStudyIncome,
   TracerStudyRecord,
   TracerStudyRelevance,
   TracerStudyStatus,
+  TracerSubmissionRecord,
 } from '../types';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'muhsakir844@gmail.com';
@@ -2451,6 +2453,144 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
       throw new Error('Hanya Admin Sekolah atau Super Admin yang dapat menghapus Tracer Study Alumni.');
     }
     await deleteDoc(doc(db, 'tracer_study', tracerIdMatch[1]));
+    return { ok: true } as T;
+  }
+
+  if (pathname === '/api/tracer-study/config' && method === 'GET') {
+    if (user.role_key !== 'super_admin' && user.role_key !== 'admin_sekolah') {
+      throw new Error('Hanya Admin Sekolah atau Super Admin yang dapat mengelola formulir Tracer Study.');
+    }
+    const cfgSnap = await getDoc(doc(db, 'public_config', 'tracer_form'));
+    if (cfgSnap.exists()) {
+      return cfgSnap.data() as T;
+    }
+    const school = await getSchoolProfile();
+    const rawLogo = typeof school?.logo_url === 'string' ? school.logo_url : '';
+    const safeLogo = rawLogo.length <= 48000 && (rawLogo === '' || rawLogo.startsWith('/') || rawLogo.startsWith('http://') || rawLogo.startsWith('https://') || rawLogo.startsWith('data:image/'))
+      ? rawLogo
+      : '';
+    const initial: TracerFormConfig = {
+      school_name: trunc(school?.name || 'Sekolah/Madrasah', 160),
+      school_logo_url: safeLogo,
+      is_open: true,
+      welcome_message: 'Mohon luangkan 1–2 menit untuk mengisi pendataan lulusan demi peningkatan mutu pendidikan kami.',
+    };
+    await setDoc(doc(db, 'public_config', 'tracer_form'), {
+      ...initial,
+      updatedAt: serverTimestamp(),
+    });
+    return initial as T;
+  }
+
+  if (pathname === '/api/tracer-study/config' && method === 'PUT') {
+    if (user.role_key !== 'super_admin' && user.role_key !== 'admin_sekolah') {
+      throw new Error('Hanya Admin Sekolah atau Super Admin yang dapat mengubah status formulir Tracer Study.');
+    }
+    const body = parseBody(options.body);
+    const school = await getSchoolProfile();
+    const rawLogo = typeof body.school_logo_url === 'string' ? body.school_logo_url : (school?.logo_url || '');
+    const safeLogo = rawLogo.length <= 48000 && (rawLogo === '' || rawLogo.startsWith('/') || rawLogo.startsWith('http://') || rawLogo.startsWith('https://') || rawLogo.startsWith('data:image/'))
+      ? rawLogo
+      : '';
+    const payload: TracerFormConfig = {
+      school_name: trunc(body.school_name || school?.name || 'Sekolah/Madrasah', 160),
+      school_logo_url: safeLogo,
+      is_open: Boolean(body.is_open),
+      welcome_message: trunc(body.welcome_message, 400),
+    };
+    await setDoc(doc(db, 'public_config', 'tracer_form'), {
+      ...payload,
+      updatedAt: serverTimestamp(),
+    });
+    return payload as T;
+  }
+
+  if (pathname === '/api/tracer-study/submissions' && method === 'GET') {
+    if (user.role_key !== 'super_admin' && user.role_key !== 'admin_sekolah') {
+      throw new Error('Hanya Admin Sekolah atau Super Admin yang dapat melihat kiriman formulir Tracer Study.');
+    }
+    const list = await listCol<TracerSubmissionRecord>('tracer_submissions', 300);
+    return list.sort((a, b) => String(b.survey_date || '').localeCompare(String(a.survey_date || ''))) as T;
+  }
+
+  const tracerSubApproveMatch = pathname.match(/^\/api\/tracer-study\/submissions\/([a-zA-Z0-9_\-]+)\/approve$/);
+  if (tracerSubApproveMatch && method === 'POST') {
+    if (user.role_key !== 'super_admin' && user.role_key !== 'admin_sekolah') {
+      throw new Error('Hanya Admin Sekolah atau Super Admin yang dapat menyetujui kiriman Tracer Study.');
+    }
+    const subId = tracerSubApproveMatch[1];
+    const body = parseBody(options.body);
+    const alumniId = Number(body.alumni_id);
+    if (!Number.isFinite(alumniId) || alumniId <= 0) {
+      throw new Error('Pilih data alumni yang cocok sebelum menyetujui kiriman ini.');
+    }
+    const subRef = doc(db, 'tracer_submissions', subId);
+    const subSnap = await getDoc(subRef);
+    if (!subSnap.exists()) throw new Error('Kiriman formulir tidak ditemukan atau sudah diproses.');
+    const sub = subSnap.data() as TracerSubmissionRecord;
+
+    const alumniRef = doc(db, 'alumni', String(alumniId));
+    const alumniSnap = await getDoc(alumniRef);
+    if (!alumniSnap.exists()) throw new Error('Data alumni tujuan tidak ditemukan.');
+    const alumniData = alumniSnap.data() as AlumniRecord;
+
+    const tracerRef = doc(db, 'tracer_study', String(alumniId));
+    const tracerSnap = await getDoc(tracerRef);
+    const shared = {
+      alumni_name: trunc(alumniData.full_name, 160),
+      graduation_year: Number(alumniData.graduation_year) || Number(sub.graduation_year) || new Date().getFullYear(),
+      status_category: sub.status_category,
+      institution_name: trunc(sub.institution_name, 180),
+      major_or_role: trunc(sub.major_or_role, 160),
+      entry_year_or_start: trunc(sub.entry_year_or_start, 40),
+      city: trunc(sub.city, 100),
+      phone: trunc(sub.phone, 40),
+      email: trunc(sub.email, 140),
+      relevance: sub.relevance || '',
+      satisfaction: Number(sub.satisfaction) || 0,
+      monthly_income: sub.monthly_income || '',
+      survey_date: trunc(sub.survey_date || new Date().toISOString().slice(0, 10), 32),
+      feedback: trunc(sub.feedback, 500),
+    };
+
+    const batch = writeBatch(db);
+    if (tracerSnap.exists()) {
+      batch.update(tracerRef, { ...shared, updatedAt: serverTimestamp() });
+    } else {
+      batch.set(tracerRef, {
+        id: alumniId,
+        alumni_id: alumniId,
+        ...shared,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    const summary = [shared.status_category, shared.institution_name, shared.major_or_role]
+      .filter(Boolean)
+      .join(' · ')
+      .slice(0, 200);
+    const alumniUpdate: Record<string, unknown> = {
+      current_activity: summary,
+      updatedAt: serverTimestamp(),
+    };
+    if (shared.phone) alumniUpdate.phone = shared.phone;
+    if (shared.email) alumniUpdate.email = shared.email;
+    batch.update(alumniRef, alumniUpdate);
+    batch.delete(subRef);
+    await batch.commit();
+
+    await logActivity(user, 'APPROVE', 'TRACER_STUDY', `Menyetujui kiriman formulir tracer study untuk ${alumniData.full_name}.`);
+    return { ok: true } as T;
+  }
+
+  const tracerSubDelMatch = pathname.match(/^\/api\/tracer-study\/submissions\/([a-zA-Z0-9_\-]+)$/);
+  if (tracerSubDelMatch && method === 'DELETE') {
+    if (user.role_key !== 'super_admin' && user.role_key !== 'admin_sekolah') {
+      throw new Error('Hanya Admin Sekolah atau Super Admin yang dapat menghapus kiriman Tracer Study.');
+    }
+    await deleteDoc(doc(db, 'tracer_submissions', tracerSubDelMatch[1]));
     return { ok: true } as T;
   }
 
