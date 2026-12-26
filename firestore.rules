@@ -352,6 +352,25 @@ service cloud.firestore {
         && optStr(data, 'current_activity', 200);
     }
 
+    function isValidTracerStudy(data) {
+      return data.id is number
+        && data.alumni_id is number
+        && data.alumni_name is string && data.alumni_name.size() >= 1 && data.alumni_name.size() <= 160
+        && data.graduation_year is number
+        && data.status_category in ['Melanjutkan Studi', 'Bekerja', 'Wirausaha', 'Kursus / Pelatihan', 'Belum Bekerja', 'Lainnya']
+        && optStr(data, 'institution_name', 180)
+        && optStr(data, 'major_or_role', 160)
+        && optStr(data, 'entry_year_or_start', 40)
+        && optStr(data, 'city', 100)
+        && optStr(data, 'phone', 40)
+        && optStr(data, 'email', 140)
+        && (!('relevance' in data) || data.relevance in ['', 'Sangat Relevan', 'Relevan', 'Cukup', 'Kurang Relevan'])
+        && (!('satisfaction' in data) || (data.satisfaction is number && data.satisfaction >= 0 && data.satisfaction <= 5))
+        && (!('monthly_income' in data) || data.monthly_income in ['', 'Belum Berpenghasilan', '< Rp 1.500.000', 'Rp 1.500.000 - Rp 3.000.000', 'Rp 3.000.000 - Rp 5.000.000', '> Rp 5.000.000'])
+        && optStr(data, 'survey_date', 32)
+        && optStr(data, 'feedback', 500);
+    }
+
     function isValidStudentCard(data) {
       return data.id is number
         && data.student_id is number
@@ -691,6 +710,21 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['nik', 'birth_place', 'birth_date', 'parent_name', 'entry_year', 'academic_year', 'phone', 'email', 'address', 'current_activity', 'certificate_no', 'skl_no', 'updatedAt'])
         && isAdmin();
       allow delete: if isValidId(alumniId) && isAdmin();
+    }
+
+    match /tracer_study/{tracerId} {
+      allow get: if isValidId(tracerId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(tracerId) && isVerified() && isValidTracerStudy(incoming()) && isValidCreatedMeta(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().keys().hasAll(['id', 'alumni_id', 'alumni_name', 'graduation_year', 'status_category', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'alumni_id', 'alumni_name', 'graduation_year', 'status_category', 'institution_name', 'major_or_role', 'entry_year_or_start', 'city', 'phone', 'email', 'relevance', 'satisfaction', 'monthly_income', 'survey_date', 'feedback', 'createdBy', 'createdAt', 'updatedAt'])
+        && isAdmin();
+      allow update: if isValidId(tracerId) && isVerified() && isValidTracerStudy(incoming()) && isImmutableIdAndMeta()
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['alumni_name', 'graduation_year', 'status_category', 'institution_name', 'major_or_role', 'entry_year_or_start', 'city', 'phone', 'email', 'relevance', 'satisfaction', 'monthly_income', 'survey_date', 'feedback', 'updatedAt'])
+        && isAdmin();
+      allow delete: if isValidId(tracerId) && isAdmin();
     }
 
     match /student_cards/{cardId} {

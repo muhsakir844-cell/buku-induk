@@ -275,6 +275,50 @@ export interface AlumniRecord {
   created_at: string;
 }
 
+export type TracerStudyStatus =
+  | 'Melanjutkan Studi'
+  | 'Bekerja'
+  | 'Wirausaha'
+  | 'Kursus / Pelatihan'
+  | 'Belum Bekerja'
+  | 'Lainnya';
+
+export type TracerStudyRelevance =
+  | ''
+  | 'Sangat Relevan'
+  | 'Relevan'
+  | 'Cukup'
+  | 'Kurang Relevan';
+
+export type TracerStudyIncome =
+  | ''
+  | 'Belum Berpenghasilan'
+  | '< Rp 1.500.000'
+  | 'Rp 1.500.000 - Rp 3.000.000'
+  | 'Rp 3.000.000 - Rp 5.000.000'
+  | '> Rp 5.000.000';
+
+export interface TracerStudyRecord {
+  id: number;
+  alumni_id: number;
+  alumni_name: string;
+  graduation_year: number;
+  status_category: TracerStudyStatus;
+  institution_name: string;
+  major_or_role: string;
+  entry_year_or_start: string;
+  city: string;
+  phone: string;
+  email: string;
+  relevance: TracerStudyRelevance;
+  satisfaction: number; // 0 (unset) or 1..5
+  monthly_income: TracerStudyIncome;
+  survey_date: string;
+  feedback: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export interface StudentCardRecord {
   id: number;
   student_id: number;

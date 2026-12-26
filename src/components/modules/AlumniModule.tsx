@@ -1,12 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { Search, Download, Printer, Pencil, X, FileSpreadsheet, Upload } from 'lucide-react';
+import { Search, Download, Printer, Pencil, X, FileSpreadsheet, Upload, Users, ClipboardList } from 'lucide-react';
 import { apiDownload, apiFetch } from '../../lib/api';
-import type { AlumniRecord } from '../../types';
+import type { AlumniRecord, SchoolProfile } from '../../types';
 import { useToast } from '../ui/ToastProvider';
 import { AlumniImportPanel } from './AlumniImportPanel';
+import { AlumniTracerStudy } from './AlumniTracerStudy';
 
-export function AlumniModule() {
+interface AlumniModuleProps {
+  school?: SchoolProfile | null;
+}
+
+export function AlumniModule({ school }: AlumniModuleProps) {
   const { notify } = useToast();
+  const [activeTab, setActiveTab] = useState<'database' | 'tracer'>('database');
   const [rows, setRows] = useState<AlumniRecord[]>([]);
   const [q, setQ] = useState('');
   const [year, setYear] = useState('');
@@ -50,47 +56,88 @@ export function AlumniModule() {
     <div className="space-y-6">
       <div className="no-print flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-[#0F2540]">Database Alumni</h1>
+          <h1 className="text-2xl font-bold text-[#0F2540]">
+            {activeTab === 'database' ? 'Database Alumni' : 'Tracer Study Alumni'}
+          </h1>
           <p className="text-sm text-slate-600 mt-0.5">
-            Arsip peserta didik yang telah lulus beserta nomor ijazah, SKL, kontak, dan kelanjutan pendidikan.
+            {activeTab === 'database'
+              ? 'Arsip peserta didik yang telah lulus beserta nomor ijazah, SKL, kontak, dan kelanjutan pendidikan.'
+              : 'Penelusuran lulusan untuk memantau kelanjutan studi, pekerjaan, wirausaha, dan umpan balik alumni.'}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              apiDownload('/api/alumni/import/template', 'template-import-alumni.xlsx')
-                .then(() => notify('success', 'Template Diunduh', 'Template Excel 12 kolom data alumni siap diisi.'))
-                .catch((err) => notify('error', 'Gagal Mengunduh', err instanceof Error ? err.message : 'Terjadi kesalahan.'))
-            }
-            className="px-3.5 py-2 text-sm font-medium bg-white border border-slate-200 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <FileSpreadsheet className="w-4 h-4 text-emerald-700" /> Download Template
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowImport((prev) => !prev)}
-            className={`px-3.5 py-2 text-sm font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer ${
-              showImport
-                ? 'bg-emerald-700 text-white'
-                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-            }`}
-          >
-            <Upload className="w-4 h-4" /> Import Excel
-          </button>
-          <button
-            type="button"
-            onClick={() => apiDownload('/api/alumni/export', 'data-alumni.xlsx').then(() => notify('success', 'Export Berhasil', 'Data alumni telah diunduh.'))}
-            className="px-3.5 py-2 text-sm font-medium bg-white border border-slate-200 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Download className="w-4 h-4" /> Export Excel
-          </button>
-          <button type="button" onClick={() => window.print()} className="px-4 py-2 text-sm font-semibold text-white bg-[#0F2540] rounded-lg inline-flex items-center gap-1.5 cursor-pointer">
-            <Printer className="w-4 h-4" /> Cetak Daftar
-          </button>
-        </div>
+        {activeTab === 'database' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                apiDownload('/api/alumni/import/template', 'template-import-alumni.xlsx')
+                  .then(() => notify('success', 'Template Diunduh', 'Template Excel 12 kolom data alumni siap diisi.'))
+                  .catch((err) => notify('error', 'Gagal Mengunduh', err instanceof Error ? err.message : 'Terjadi kesalahan.'))
+              }
+              className="px-3.5 py-2 text-sm font-medium bg-white border border-slate-200 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-emerald-700" /> Download Template
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowImport((prev) => !prev)}
+              className={`px-3.5 py-2 text-sm font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer ${
+                showImport
+                  ? 'bg-emerald-700 text-white'
+                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+              }`}
+            >
+              <Upload className="w-4 h-4" /> Import Excel
+            </button>
+            <button
+              type="button"
+              onClick={() => apiDownload('/api/alumni/export', 'data-alumni.xlsx').then(() => notify('success', 'Export Berhasil', 'Data alumni telah diunduh.'))}
+              className="px-3.5 py-2 text-sm font-medium bg-white border border-slate-200 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-4 h-4" /> Export Excel
+            </button>
+            <button type="button" onClick={() => window.print()} className="px-4 py-2 text-sm font-semibold text-white bg-[#0F2540] rounded-lg inline-flex items-center gap-1.5 cursor-pointer">
+              <Printer className="w-4 h-4" /> Cetak Daftar
+            </button>
+          </div>
+        )}
       </div>
 
+      {/* Tab Navigation */}
+      <div className="no-print border-b border-slate-200 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setActiveTab('database')}
+          className={`px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px inline-flex items-center gap-2 transition cursor-pointer ${
+            activeTab === 'database'
+              ? 'border-[#0F2540] text-[#0F2540]'
+              : 'border-transparent text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <Users className="w-4 h-4" /> Database Alumni
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('tracer')}
+          className={`px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px inline-flex items-center gap-2 transition cursor-pointer ${
+            activeTab === 'tracer'
+              ? 'border-emerald-600 text-emerald-700'
+              : 'border-transparent text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <ClipboardList className="w-4 h-4" /> Tracer Study Alumni
+        </button>
+      </div>
+
+      {activeTab === 'tracer' ? (
+        <AlumniTracerStudy
+          school={school}
+          onAlumniUpdated={() => {
+            load().catch(() => undefined);
+          }}
+        />
+      ) : (
+      <>
       {showImport && (
         <AlumniImportPanel
           onClose={() => setShowImport(false)}
@@ -253,6 +300,8 @@ export function AlumniModule() {
             </form>
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );

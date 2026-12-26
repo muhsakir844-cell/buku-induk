@@ -51,6 +51,10 @@ import type {
   StudentRombelHistory,
   StudentStatus,
   StudentTransfer,
+  TracerStudyIncome,
+  TracerStudyRecord,
+  TracerStudyRelevance,
+  TracerStudyStatus,
 } from '../types';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'muhsakir844@gmail.com';
@@ -2318,6 +2322,138 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
     return { ok: true } as T;
   }
 
+  // --- TRACER STUDY ALUMNI ---
+  if (pathname === '/api/tracer-study' && method === 'GET') {
+    if (user.role_key !== 'super_admin' && user.role_key !== 'admin_sekolah') {
+      throw new Error('Hanya Admin Sekolah atau Super Admin yang dapat mengakses Tracer Study Alumni.');
+    }
+    const [alumni, records] = await Promise.all([
+      listCol<AlumniRecord>('alumni', 1000),
+      listCol<TracerStudyRecord>('tracer_study', 1000),
+    ]);
+    return {
+      alumni: alumni.sort((a, b) => (b.graduation_year - a.graduation_year) || a.full_name.localeCompare(b.full_name)),
+      records,
+    } as T;
+  }
+
+  const tracerIdMatch = pathname.match(/^\/api\/tracer-study\/(\d+)$/);
+  if (tracerIdMatch && method === 'PUT') {
+    if (user.role_key !== 'super_admin' && user.role_key !== 'admin_sekolah') {
+      throw new Error('Hanya Admin Sekolah atau Super Admin yang dapat menyimpan Tracer Study Alumni.');
+    }
+    const alumniIdStr = tracerIdMatch[1];
+    const alumniId = Number(alumniIdStr);
+    const body = parseBody(options.body);
+
+    const validStatuses: TracerStudyStatus[] = [
+      'Melanjutkan Studi',
+      'Bekerja',
+      'Wirausaha',
+      'Kursus / Pelatihan',
+      'Belum Bekerja',
+      'Lainnya',
+    ];
+    const validRelevances: TracerStudyRelevance[] = ['', 'Sangat Relevan', 'Relevan', 'Cukup', 'Kurang Relevan'];
+    const validIncomes: TracerStudyIncome[] = [
+      '',
+      'Belum Berpenghasilan',
+      '< Rp 1.500.000',
+      'Rp 1.500.000 - Rp 3.000.000',
+      'Rp 3.000.000 - Rp 5.000.000',
+      '> Rp 5.000.000',
+    ];
+
+    const statusCategory = validStatuses.includes(body.status_category as TracerStudyStatus)
+      ? (body.status_category as TracerStudyStatus)
+      : 'Melanjutkan Studi';
+    const relevance = validRelevances.includes(body.relevance as TracerStudyRelevance)
+      ? (body.relevance as TracerStudyRelevance)
+      : '';
+    const monthlyIncome = validIncomes.includes(body.monthly_income as TracerStudyIncome)
+      ? (body.monthly_income as TracerStudyIncome)
+      : '';
+    const satNum = Math.round(Number(body.satisfaction ?? 0));
+    const satisfaction = Number.isFinite(satNum) ? Math.max(0, Math.min(5, satNum)) : 0;
+
+    const alumniName = trunc(body.alumni_name, 160);
+    if (!alumniName) throw new Error('Nama alumni wajib diisi.');
+    const graduationYear = Number(body.graduation_year) || new Date().getFullYear();
+
+    const institutionName = trunc(body.institution_name, 180);
+    const majorOrRole = trunc(body.major_or_role, 160);
+    const phone = trunc(body.phone, 40);
+    const email = trunc(body.email, 140);
+
+    const sharedFields = {
+      alumni_name: alumniName,
+      graduation_year: graduationYear,
+      status_category: statusCategory,
+      institution_name: institutionName,
+      major_or_role: majorOrRole,
+      entry_year_or_start: trunc(body.entry_year_or_start, 40),
+      city: trunc(body.city, 100),
+      phone,
+      email,
+      relevance,
+      satisfaction,
+      monthly_income: monthlyIncome,
+      survey_date: trunc(body.survey_date || new Date().toISOString().slice(0, 10), 32),
+      feedback: trunc(body.feedback, 500),
+    };
+
+    const ref = doc(db, 'tracer_study', alumniIdStr);
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        ...sharedFields,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        id: alumniId,
+        alumni_id: alumniId,
+        ...sharedFields,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    if (body.sync_to_alumni !== false) {
+      const summary = [
+        statusCategory,
+        institutionName,
+        majorOrRole,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+        .slice(0, 200);
+      const alumniRef = doc(db, 'alumni', alumniIdStr);
+      const alumniSnap = await getDoc(alumniRef);
+      if (alumniSnap.exists()) {
+        const alumniUpdate: Record<string, unknown> = {
+          current_activity: summary,
+          updatedAt: serverTimestamp(),
+        };
+        if (phone) alumniUpdate.phone = phone;
+        if (email) alumniUpdate.email = email;
+        await updateDoc(alumniRef, alumniUpdate);
+      }
+    }
+
+    await logActivity(user, 'UPDATE', 'TRACER_STUDY', `Memperbarui tracer study ${alumniName} (${statusCategory}).`);
+    return { ok: true } as T;
+  }
+
+  if (tracerIdMatch && method === 'DELETE') {
+    if (user.role_key !== 'super_admin' && user.role_key !== 'admin_sekolah') {
+      throw new Error('Hanya Admin Sekolah atau Super Admin yang dapat menghapus Tracer Study Alumni.');
+    }
+    await deleteDoc(doc(db, 'tracer_study', tracerIdMatch[1]));
+    return { ok: true } as T;
+  }
+
   // --- REPORTS ---
   const reportMatch = pathname.match(/^\/api\/reports\/([a-z\-]+)$/);
   if (reportMatch && method === 'GET') {
@@ -2719,6 +2855,41 @@ export async function firebaseApiDownload(rawUrl: string, fallbackFilename: stri
       Aktivitas: a.current_activity || '',
     }));
     triggerDownload(buildWorkbookBlob(rows, 'Data Alumni'), fallbackFilename);
+    return;
+  }
+
+  if (pathname === '/api/tracer-study/export') {
+    const [alumni, records] = await Promise.all([
+      listCol<AlumniRecord>('alumni', 1000),
+      listCol<TracerStudyRecord>('tracer_study', 1000),
+    ]);
+    const recMap = new Map<number, TracerStudyRecord>();
+    for (const r of records) recMap.set(r.alumni_id, r);
+    const rows = alumni
+      .sort((a, b) => (b.graduation_year - a.graduation_year) || a.full_name.localeCompare(b.full_name))
+      .map((a) => {
+        const t = recMap.get(a.id);
+        return {
+          'NIS/NISN': [a.nis, a.nisn].filter(Boolean).join(' / '),
+          'Nama Alumni': a.full_name,
+          'Tahun Lulus': a.graduation_year,
+          'Kelas Terakhir': a.last_rombel_name || '',
+          'Status Tracer': t ? 'Sudah Mengisi' : 'Belum Mengisi',
+          'Status Saat Ini': t?.status_category || '',
+          'Instansi / Kampus / Perusahaan': t?.institution_name || '',
+          'Jurusan / Jabatan / Bidang': t?.major_or_role || '',
+          'Tahun Mulai': t?.entry_year_or_start || '',
+          'Kota Domisili': t?.city || '',
+          'No. WA / HP': t?.phone || a.phone || '',
+          Email: t?.email || a.email || '',
+          'Relevansi Pendidikan': t?.relevance || '',
+          'Kepuasan (1-5)': t && t.satisfaction > 0 ? t.satisfaction : '',
+          'Kisaran Penghasilan': t?.monthly_income || '',
+          'Tanggal Survei': t?.survey_date || '',
+          'Saran / Masukan': t?.feedback || '',
+        };
+      });
+    triggerDownload(buildWorkbookBlob(rows, 'Tracer Study Alumni'), fallbackFilename);
     return;
   }
 

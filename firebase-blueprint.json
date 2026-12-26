@@ -349,6 +349,42 @@
       },
       "required": ["id", "student_id", "full_name", "gender", "graduation_year", "createdBy", "createdAt", "updatedAt"]
     },
+    "TracerStudyRecord": {
+      "title": "TracerStudyRecord",
+      "description": "Data tracer study (penelusuran lulusan) alumni.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "alumni_id": { "type": "number" },
+        "alumni_name": { "type": "string", "maxLength": 160 },
+        "graduation_year": { "type": "number" },
+        "status_category": {
+          "type": "string",
+          "enum": ["Melanjutkan Studi", "Bekerja", "Wirausaha", "Kursus / Pelatihan", "Belum Bekerja", "Lainnya"]
+        },
+        "institution_name": { "type": "string", "maxLength": 180 },
+        "major_or_role": { "type": "string", "maxLength": 160 },
+        "entry_year_or_start": { "type": "string", "maxLength": 40 },
+        "city": { "type": "string", "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 140 },
+        "relevance": {
+          "type": "string",
+          "enum": ["", "Sangat Relevan", "Relevan", "Cukup", "Kurang Relevan"]
+        },
+        "satisfaction": { "type": "number", "minimum": 0, "maximum": 5 },
+        "monthly_income": {
+          "type": "string",
+          "enum": ["", "Belum Berpenghasilan", "< Rp 1.500.000", "Rp 1.500.000 - Rp 3.000.000", "Rp 3.000.000 - Rp 5.000.000", "> Rp 5.000.000"]
+        },
+        "survey_date": { "type": "string", "maxLength": 32 },
+        "feedback": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "alumni_id", "alumni_name", "graduation_year", "status_category", "createdBy", "createdAt", "updatedAt"]
+    },
     "StudentCardRecord": {
       "title": "StudentCardRecord",
       "description": "Riwayat penerbitan kartu pelajar QR.",
@@ -466,6 +502,10 @@
     "/alumni/{alumniId}": {
       "schema": { "$ref": "#/entities/AlumniRecord" },
       "description": "Koleksi data alumni."
+    },
+    "/tracer_study/{tracerId}": {
+      "schema": { "$ref": "#/entities/TracerStudyRecord" },
+      "description": "Koleksi data tracer study penelusuran lulusan alumni."
     },
     "/student_cards/{cardId}": {
       "schema": { "$ref": "#/entities/StudentCardRecord" },

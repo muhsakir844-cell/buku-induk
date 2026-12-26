@@ -149,7 +149,7 @@ function BukuIndukApp() {
       {activeModule === 'kartu-siswa' && <StudentCardsModule school={school} activeYear={activeYear} />}
       {activeModule === 'pindahan' && <TransfersModule />}
       {activeModule === 'kenaikan-kelas' && <PromotionModule school={school} />}
-      {activeModule === 'alumni' && <AlumniModule />}
+      {activeModule === 'alumni' && <AlumniModule school={school} />}
       {activeModule === 'laporan' && <ReportsModule />}
       {activeModule === 'backup' && <BackupModule onRestored={loadSessionContext} />}
       {activeModule === 'pengaturan' && <SchoolSettingsModule user={user} onUpdated={loadSessionContext} />}
