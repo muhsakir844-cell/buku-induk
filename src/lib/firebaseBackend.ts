@@ -23,6 +23,10 @@ import {
   DEFAULT_LOGO,
   DEFAULT_MALE_PHOTO,
   DEFAULT_PRINCIPAL_PHOTO,
+  isStudentActive,
+  isStudentGraduated,
+  isStudentMoved,
+  isStudentWithdrawn,
 } from './format';
 import type {
   AcademicYear,
@@ -50,6 +54,7 @@ import type {
   StudentGraduation,
   StudentRombelHistory,
   StudentStatus,
+  StudentStatusHistory,
   StudentTransfer,
   TracerFormConfig,
   TracerStudyIncome,
@@ -684,7 +689,7 @@ function sanitizeStudentDoc(body: Record<string, unknown>, id: number) {
     entry_date: trunc(body.entry_date || new Date().toISOString().slice(0, 10), 32),
     entry_year: Number(body.entry_year || new Date().getFullYear()),
     accepted_class: trunc(body.accepted_class, 40),
-    status: (['Aktif', 'Pindahan Masuk', 'Pindahan Keluar', 'Lulus', 'Tinggal Kelas', 'Alumni', 'Nonaktif'].includes(
+    status: (['Aktif', 'Lulus', 'Pindah', 'Keluar', 'Pindahan Masuk', 'Pindahan Keluar', 'Tinggal Kelas', 'Alumni', 'Nonaktif'].includes(
       String(body.status)
     )
       ? String(body.status)
@@ -1179,10 +1184,11 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
       total_students: students.length,
       male: students.filter((s) => s.gender === 'L').length,
       female: students.filter((s) => s.gender === 'P').length,
-      active: students.filter((s) => s.status === 'Aktif' || s.status === 'Pindahan Masuk').length,
+      active: students.filter((s) => isStudentActive(s.status)).length,
       transfer_in: students.filter((s) => s.status === 'Pindahan Masuk').length,
-      transfer_out: students.filter((s) => s.status === 'Pindahan Keluar').length,
-      graduated: students.filter((s) => s.status === 'Lulus').length,
+      transfer_out: students.filter((s) => isStudentMoved(s.status)).length,
+      withdrawn: students.filter((s) => isStudentWithdrawn(s.status)).length,
+      graduated: students.filter((s) => isStudentGraduated(s.status)).length,
       alumni: alumni.length,
       rombels: visibleRombels.length,
     };
@@ -1260,7 +1266,7 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
     const sortBy = search.get('sort_by') || 'full_name';
     const sortDir = search.get('sort_dir') === 'desc' ? -1 : 1;
     const page = Math.max(1, Number(search.get('page') || 1));
-    const pageSize = Math.max(1, Math.min(200, Number(search.get('limit') || 12)));
+    const pageSize = Math.max(1, Math.min(500, Number(search.get('limit') || 12)));
 
     let filtered = students.filter((s) => {
       if (q) {
@@ -1272,7 +1278,19 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
         const r = rombels.find((rb) => rb.id === s.current_rombel_id);
         if (!r || String(r.class_id) !== classId) return false;
       }
-      if (status && status !== 'Semua' && s.status !== status) return false;
+      if (status && status !== 'Semua') {
+        if (status === 'Aktif') {
+          if (!isStudentActive(s.status)) return false;
+        } else if (status === 'Lulus') {
+          if (!isStudentGraduated(s.status)) return false;
+        } else if (status === 'Pindah') {
+          if (!isStudentMoved(s.status)) return false;
+        } else if (status === 'Keluar') {
+          if (!isStudentWithdrawn(s.status)) return false;
+        } else if (s.status !== status) {
+          return false;
+        }
+      }
       if (entryYear && String(s.entry_year) !== entryYear) return false;
       return true;
     });
@@ -1418,7 +1436,7 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
     const seenNis = new Set<string>();
     const seenNisn = new Set<string>();
     const rombelNames = new Set(rombels.map((r) => r.rombel_name.trim().toLowerCase()));
-    const validStatuses = ['Aktif', 'Pindahan Masuk', 'Pindahan Keluar', 'Lulus', 'Tinggal Kelas', 'Alumni', 'Nonaktif'];
+    const validStatuses = ['Aktif', 'Lulus', 'Pindah', 'Keluar', 'Pindahan Masuk', 'Pindahan Keluar', 'Tinggal Kelas', 'Alumni', 'Nonaktif'];
 
     const rows = rawRows.map((r, idx) => {
       const rootData: Record<string, unknown> = {};
@@ -1673,7 +1691,7 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
       listAttendanceScoped(user, rombelId),
     ]);
     const rombelStudents = students
-      .filter((s) => s.current_rombel_id === rombelId && (s.status === 'Aktif' || s.status === 'Pindahan Masuk'))
+      .filter((s) => s.current_rombel_id === rombelId && isStudentActive(s.status))
       .sort((a, b) => a.full_name.localeCompare(b.full_name));
 
     const attByKey = new Map<number, AttendanceRecord>();
@@ -1914,6 +1932,70 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
     return out as T;
   }
 
+  // --- STUDENT STATUS CHANGE & HISTORY ---
+  const studentStatusHistMatch = pathname.match(/^\/api\/students\/(\d+)\/status-history$/);
+  if (studentStatusHistMatch && method === 'GET') {
+    const sid = Number(studentStatusHistMatch[1]);
+    const list = await listCol<StudentStatusHistory>('student_status_history', 500);
+    return list.filter((h) => h.student_id === sid).sort((a, b) => b.id - a.id) as T;
+  }
+
+  const studentStatusChangeMatch = pathname.match(/^\/api\/students\/(\d+)\/status$/);
+  if (studentStatusChangeMatch && method === 'POST') {
+    const sid = Number(studentStatusChangeMatch[1]);
+    const body = parseBody(options.body);
+    const targetStatus = String(body.status || '').trim() as StudentStatus;
+    const allowed: StudentStatus[] = ['Aktif', 'Lulus', 'Pindah', 'Keluar'];
+    if (!allowed.includes(targetStatus)) {
+      throw new Error('Status tujuan harus salah satu dari: Aktif, Lulus, Pindah, Keluar.');
+    }
+    const studentRef = doc(db, 'students', String(sid));
+    const stSnap = await getDoc(studentRef);
+    if (!stSnap.exists()) throw new Error('Data siswa tidak ditemukan.');
+    const st = stSnap.data() as Student & { family?: StudentFamily | null; address?: StudentAddress | null };
+    const fromStatus = st.status;
+    const changeDate = trunc(body.change_date || new Date().toISOString().slice(0, 10), 32);
+    const reason = trunc(body.reason, 300);
+    const notes = trunc(body.notes, 400);
+    const years = await listCol<AcademicYear>('academic_years', 50);
+    const chosenYear = body.academic_year_id
+      ? years.find((y) => y.id === Number(body.academic_year_id))
+      : years.find((y) => y.id === st.current_academic_year_id) || years.find((y) => y.is_active) || null;
+
+    const batch = writeBatch(db);
+    batch.update(studentRef, { status: targetStatus, updatedAt: serverTimestamp() });
+
+    const histId = Date.now() * 1000;
+    batch.set(doc(db, 'student_status_history', String(histId)), {
+      id: histId,
+      student_id: sid,
+      student_name: trunc(st.full_name, 160),
+      from_status: trunc(fromStatus, 40),
+      to_status: targetStatus,
+      academic_year_id: chosenYear?.id ?? null,
+      academic_year_name: trunc(chosenYear?.year_name || '', 40),
+      change_date: changeDate,
+      reason,
+      notes,
+      recorded_by: trunc(user.full_name, 140),
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+    });
+
+    // If restoring from Lulus/Alumni back to Aktif, clean up alumni link without deleting student data
+    if (targetStatus === 'Aktif' && isStudentGraduated(fromStatus)) {
+      const alumniList = await listCol<AlumniRecord>('alumni', 1000);
+      const matching = alumniList.filter((a) => a.student_id === sid);
+      for (const m of matching) {
+        batch.delete(doc(db, 'alumni', String(m.id)));
+      }
+    }
+
+    await batch.commit();
+    await logActivity(user, 'STATUS_CHANGE', 'SISWA', `Mengubah status ${st.full_name} dari ${fromStatus} menjadi ${targetStatus}. ${reason}`);
+    return { ok: true, from_status: fromStatus, to_status: targetStatus } as T;
+  }
+
   // --- TRANSFERS ---
   if (pathname === '/api/transfers' && method === 'GET') {
     const [transfers, students] = await Promise.all([
@@ -1924,80 +2006,295 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
       .sort((a, b) => b.id - a.id)
       .map((t) => {
         const s = students.find((st) => st.id === t.student_id);
-        return { ...t, student_name: s?.full_name || '-', nis: s?.nis || '-' };
+        return { ...t, student_name: s?.full_name || '-', nis: s?.nis || '-', nisn: s?.nisn || '-' };
       }) as T;
   }
 
   if (pathname === '/api/transfers' && method === 'POST') {
     const body = parseBody(options.body);
-    const id = nextNumId();
+    const baseId = Date.now() * 1000;
     const studentId = Number(body.student_id);
     const transferType = body.transfer_type === 'Masuk' ? 'Masuk' : 'Keluar';
-    await setDoc(doc(db, 'student_transfers', String(id)), {
-      id,
+    const transferDate = trunc(body.transfer_date || new Date().toISOString().slice(0, 10), 32);
+    const reason = trunc(body.reason, 300);
+    const notes = trunc(body.notes, 300);
+
+    const stSnap = await getDoc(doc(db, 'students', String(studentId)));
+    const st = stSnap.exists() ? (stSnap.data() as Student) : null;
+    const fromStatus = st?.status || 'Aktif';
+    const nextStatus: StudentStatus = transferType === 'Masuk' ? 'Aktif' : 'Pindah';
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'student_transfers', String(baseId)), {
+      id: baseId,
       student_id: studentId,
       transfer_type: transferType,
       origin_school: trunc(body.origin_school, 160),
       destination_school: trunc(body.destination_school, 160),
-      transfer_date: trunc(body.transfer_date || new Date().toISOString().slice(0, 10), 32),
-      reason: trunc(body.reason, 300),
+      transfer_date: transferDate,
+      reason,
       letter_number: trunc(body.letter_number, 80),
       target_class: trunc(body.target_class, 40),
       document_url: '',
-      notes: trunc(body.notes, 300),
+      notes,
       recorded_by: trunc(user.full_name, 140),
       createdBy: uid,
       createdAt: serverTimestamp(),
     });
-    await updateDoc(doc(db, 'students', String(studentId)), {
-      status: transferType === 'Masuk' ? 'Pindahan Masuk' : 'Pindahan Keluar',
+
+    const studentUpdate: Record<string, unknown> = {
+      status: nextStatus,
       updatedAt: serverTimestamp(),
+    };
+    if (transferType === 'Masuk' && body.target_rombel_id) {
+      studentUpdate.current_rombel_id = Number(body.target_rombel_id);
+    }
+    batch.update(doc(db, 'students', String(studentId)), studentUpdate);
+
+    batch.set(doc(db, 'student_status_history', String(baseId + 1)), {
+      id: baseId + 1,
+      student_id: studentId,
+      student_name: trunc(st?.full_name || '-', 160),
+      from_status: trunc(fromStatus, 40),
+      to_status: nextStatus,
+      academic_year_id: st?.current_academic_year_id ?? null,
+      academic_year_name: '',
+      change_date: transferDate,
+      reason: reason || (transferType === 'Masuk' ? 'Pindahan Masuk' : `Pindah ke ${trunc(body.destination_school, 120)}`),
+      notes,
+      recorded_by: trunc(user.full_name, 140),
+      createdBy: uid,
+      createdAt: serverTimestamp(),
     });
-    return { id } as T;
+
+    await batch.commit();
+    await logActivity(user, 'MUTASI', 'SISWA', `Mutasi ${transferType} siswa ${st?.full_name || studentId} (status → ${nextStatus}).`);
+    return { id: baseId } as T;
   }
 
   // --- PROMOTIONS / GRADUATION ---
   if (pathname === '/api/promotions/execute' && method === 'POST') {
     const body = parseBody(options.body);
-    const studentIds = Array.isArray(body.student_ids) ? body.student_ids.map(Number) : [];
+    const studentIds = Array.from(new Set(Array.isArray(body.student_ids) ? body.student_ids.map(Number).filter(Boolean) : []));
     const action = String(body.action || 'naik');
     const targetRombelId = body.target_rombel_id ? Number(body.target_rombel_id) : null;
-    const students = await listStudentsScoped(user);
-    const rombels = await listCol<Rombel>('rombels', 100);
-    const batch = writeBatch(db);
+    const targetYearId = body.target_academic_year_id ? Number(body.target_academic_year_id) : null;
 
-    for (const sid of studentIds) {
-      const st = students.find((s) => s.id === sid);
-      if (!st) continue;
-      if (action === 'lulus') {
-        const gradYear = Number(body.graduation_year || new Date().getFullYear());
-        const rombelName = rombels.find((r) => r.id === st.current_rombel_id)?.rombel_name || '-';
-        const gradId = nextNumId();
-        batch.update(doc(db, 'students', String(sid)), { status: 'Lulus', updatedAt: serverTimestamp() });
-        batch.set(doc(db, 'student_graduation', String(gradId)), {
-          id: gradId, student_id: sid, academic_year_id: st.current_academic_year_id || 1,
-          graduation_year: gradYear, last_rombel_id: st.current_rombel_id, last_rombel_name: rombelName,
-          certificate_no: trunc(body.certificate_prefix, 80), skl_no: '', graduation_date: new Date().toISOString().slice(0, 10),
-          notes: 'Kelulusan massal', recorded_by: trunc(user.full_name, 140), createdBy: uid, createdAt: serverTimestamp(),
-        });
-        const alumniId = nextNumId() + 1;
-        batch.set(doc(db, 'alumni', String(alumniId)), {
-          id: alumniId, student_id: sid, nis: st.nis, nisn: st.nisn, full_name: st.full_name,
-          gender: st.gender, graduation_year: gradYear, last_rombel_name: rombelName,
-          certificate_no: trunc(body.certificate_prefix, 80), skl_no: '', phone: st.phone || '',
-          email: st.email || '', address: '', current_activity: '',
-          createdBy: uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
-        });
-      } else if (targetRombelId) {
-        batch.update(doc(db, 'students', String(sid)), {
-          current_rombel_id: targetRombelId,
-          status: action === 'tinggal' ? 'Tinggal Kelas' : 'Aktif',
-          updatedAt: serverTimestamp(),
-        });
-      }
+    const [students, rombels, classes, years, existingAlumni] = await Promise.all([
+      listStudentsScoped(user),
+      listCol<Rombel>('rombels', 100),
+      listCol<SchoolClass>('classes', 50),
+      listCol<AcademicYear>('academic_years', 50),
+      action === 'lulus' ? listCol<AlumniRecord>('alumni', 1000) : Promise.resolve([] as AlumniRecord[]),
+    ]);
+
+    const chosenYear = years.find((y) => y.id === targetYearId) || years.find((y) => y.is_active) || years[0] || null;
+    const gradYear = Number(body.graduation_year || new Date().getFullYear());
+    const gradDate = trunc(body.graduation_date || new Date().toISOString().slice(0, 10), 32);
+    const gradNotes = trunc(body.notes || 'Kelulusan massal', 300);
+    const certPrefix = trunc(body.certificate_prefix || '', 60);
+    const sklPrefix = trunc(body.skl_prefix || '', 60);
+
+    const alumniByStudentId = new Map<number, AlumniRecord>();
+    for (const a of existingAlumni) {
+      if (a.student_id > 0) alumniByStudentId.set(a.student_id, a);
     }
-    await batch.commit();
-    return { message: `${studentIds.length} siswa berhasil diproses.` } as T;
+
+    let processed = 0;
+    const baseId = Date.now() * 1000;
+    const CHUNK = 60; // safe under 500 Firestore batch ops (each graduation writes up to 5 docs)
+
+    for (let start = 0; start < studentIds.length; start += CHUNK) {
+      const slice = studentIds.slice(start, start + CHUNK);
+      const batch = writeBatch(db);
+
+      slice.forEach((sid, idx) => {
+        const st = students.find((s) => s.id === sid) as
+          | (Student & { family?: StudentFamily | null; address?: StudentAddress | null })
+          | undefined;
+        if (!st) return;
+
+        const seq = start + idx;
+        const rombel = rombels.find((r) => r.id === st.current_rombel_id);
+        const rombelName = rombel?.rombel_name || '-';
+        const classObj = rombel ? classes.find((c) => c.id === rombel.class_id) : undefined;
+        const className = classObj?.level_name || st.accepted_class || '';
+
+        if (action === 'lulus') {
+          const gradId = baseId + seq * 4;
+          const histId = gradId + 1;
+          const statusHistId = gradId + 2;
+          const numSuffix = String(seq + 1).padStart(3, '0');
+          const certNo = certPrefix ? `${certPrefix}${numSuffix}`.slice(0, 80) : '';
+          const sklNo = sklPrefix ? `${sklPrefix}${numSuffix}`.slice(0, 80) : '';
+
+          const parentName = st.family?.father_name || st.family?.mother_name || st.family?.guardian_name || '';
+          const fullAddrParts = [
+            st.address?.full_address,
+            st.address?.rt_rw ? `RT/RW ${st.address.rt_rw}` : '',
+            st.address?.village,
+            st.address?.district,
+            st.address?.city,
+          ].filter(Boolean);
+          const addressStr = fullAddrParts.join(', ');
+
+          batch.update(doc(db, 'students', String(sid)), {
+            status: 'Lulus',
+            updatedAt: serverTimestamp(),
+          });
+
+          batch.set(doc(db, 'student_graduation', String(gradId)), {
+            id: gradId,
+            student_id: sid,
+            academic_year_id: chosenYear?.id || st.current_academic_year_id || 1,
+            graduation_year: gradYear,
+            last_rombel_id: st.current_rombel_id,
+            last_rombel_name: rombelName,
+            certificate_no: certNo,
+            skl_no: sklNo,
+            graduation_date: gradDate,
+            notes: gradNotes,
+            recorded_by: trunc(user.full_name, 140),
+            createdBy: uid,
+            createdAt: serverTimestamp(),
+          });
+
+          const existingAl = alumniByStudentId.get(sid);
+          const alumniPayload = {
+            nis: trunc(st.nis, 40),
+            nisn: trunc(st.nisn, 40),
+            nik: trunc(st.nik, 40),
+            full_name: trunc(st.full_name, 160),
+            gender: st.gender,
+            birth_place: trunc(st.birth_place, 100),
+            birth_date: trunc(st.birth_date, 32),
+            parent_name: trunc(parentName, 160),
+            entry_year: st.entry_year || null,
+            graduation_year: gradYear,
+            graduation_date: gradDate,
+            graduation_notes: gradNotes,
+            academic_year_id: chosenYear?.id || st.current_academic_year_id || null,
+            academic_year: trunc(chosenYear?.year_name || '', 32),
+            last_rombel_name: trunc(rombelName, 60),
+            certificate_no: certNo,
+            skl_no: sklNo,
+            phone: trunc(st.phone || st.family?.father_phone || st.family?.mother_phone || '', 40),
+            email: trunc(st.email, 140),
+            address: trunc(addressStr, 300),
+            current_activity: '',
+            updatedAt: serverTimestamp(),
+          };
+
+          if (existingAl) {
+            // Avoid duplicates: update existing alumni link document
+            batch.update(doc(db, 'alumni', String(existingAl.id)), {
+              nik: alumniPayload.nik,
+              birth_place: alumniPayload.birth_place,
+              birth_date: alumniPayload.birth_date,
+              parent_name: alumniPayload.parent_name,
+              entry_year: alumniPayload.entry_year,
+              graduation_year: alumniPayload.graduation_year,
+              graduation_date: alumniPayload.graduation_date,
+              graduation_notes: alumniPayload.graduation_notes,
+              academic_year_id: alumniPayload.academic_year_id,
+              academic_year: alumniPayload.academic_year,
+              last_rombel_name: alumniPayload.last_rombel_name,
+              certificate_no: alumniPayload.certificate_no,
+              skl_no: alumniPayload.skl_no,
+              phone: alumniPayload.phone,
+              email: alumniPayload.email,
+              address: alumniPayload.address,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            const alumniId = gradId + 3;
+            batch.set(doc(db, 'alumni', String(alumniId)), {
+              id: alumniId,
+              student_id: sid,
+              ...alumniPayload,
+              createdBy: uid,
+              createdAt: serverTimestamp(),
+            });
+          }
+
+          batch.set(doc(db, 'students', String(sid), 'rombel_history', String(histId)), {
+            id: histId,
+            student_id: sid,
+            academic_year_id: chosenYear?.id || st.current_academic_year_id || null,
+            rombel_id: st.current_rombel_id || 0,
+            class_name: trunc(className, 40),
+            rombel_name: trunc(rombelName, 40),
+            academic_year_name: trunc(chosenYear?.year_name || '', 40),
+            action_type: 'Lulus',
+            notes: gradNotes,
+            recorded_at: new Date().toISOString(),
+            createdBy: uid,
+            createdAt: serverTimestamp(),
+          });
+
+          batch.set(doc(db, 'student_status_history', String(statusHistId)), {
+            id: statusHistId,
+            student_id: sid,
+            student_name: trunc(st.full_name, 160),
+            from_status: trunc(st.status, 40),
+            to_status: 'Lulus',
+            academic_year_id: chosenYear?.id || st.current_academic_year_id || null,
+            academic_year_name: trunc(chosenYear?.year_name || '', 40),
+            change_date: gradDate,
+            reason: `Kelulusan ${gradYear} (${rombelName})`,
+            notes: gradNotes,
+            recorded_by: trunc(user.full_name, 140),
+            createdBy: uid,
+            createdAt: serverTimestamp(),
+          });
+
+          processed++;
+        } else if (targetRombelId) {
+          const targetRombel = rombels.find((r) => r.id === targetRombelId);
+          const targetClass = targetRombel ? classes.find((c) => c.id === targetRombel.class_id) : undefined;
+          const histId = baseId + seq * 2;
+          const nextStatus: StudentStatus = action === 'tinggal' ? 'Tinggal Kelas' : 'Aktif';
+          batch.update(doc(db, 'students', String(sid)), {
+            current_rombel_id: targetRombelId,
+            current_academic_year_id: chosenYear?.id || st.current_academic_year_id || null,
+            status: nextStatus,
+            updatedAt: serverTimestamp(),
+          });
+          batch.set(doc(db, 'students', String(sid), 'rombel_history', String(histId)), {
+            id: histId,
+            student_id: sid,
+            academic_year_id: chosenYear?.id || null,
+            rombel_id: targetRombelId,
+            class_name: trunc(targetClass?.level_name || '', 40),
+            rombel_name: trunc(targetRombel?.rombel_name || '', 40),
+            academic_year_name: trunc(chosenYear?.year_name || '', 40),
+            action_type: action === 'tinggal' ? 'Tinggal Kelas' : 'Kenaikan Kelas',
+            notes: action === 'tinggal' ? 'Tinggal kelas' : 'Kenaikan kelas massal',
+            recorded_at: new Date().toISOString(),
+            createdBy: uid,
+            createdAt: serverTimestamp(),
+          });
+          processed++;
+        }
+      });
+
+      await batch.commit();
+    }
+
+    await logActivity(
+      user,
+      action === 'lulus' ? 'GRADUATE' : 'PROMOTION',
+      'AKADEMIK',
+      action === 'lulus'
+        ? `Meluluskan ${processed} siswa tahun ${gradYear} ke Data Alumni.`
+        : `Memproses ${action === 'tinggal' ? 'tinggal kelas' : 'kenaikan kelas'} untuk ${processed} siswa.`
+    );
+    return {
+      message:
+        action === 'lulus'
+          ? `${processed} siswa berhasil dinyatakan Lulus dan tercatat di Data Alumni tanpa duplikasi.`
+          : `${processed} siswa berhasil diproses.`,
+    } as T;
   }
 
   // --- ALUMNI ---
@@ -2324,6 +2621,114 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
     return { ok: true } as T;
   }
 
+  const alumniDetailMatch = pathname.match(/^\/api\/alumni\/(\d+)\/detail$/);
+  if (alumniDetailMatch && method === 'GET') {
+    const alumniIdStr = alumniDetailMatch[1];
+    const alumniSnap = await getDoc(doc(db, 'alumni', alumniIdStr));
+    if (!alumniSnap.exists()) throw new Error('Data alumni tidak ditemukan.');
+    const alumni = alumniSnap.data() as AlumniRecord;
+
+    let student: StudentFull | null = null;
+    let statusHistory: StudentStatusHistory[] = [];
+    let attendanceSummary = { hadir: 0, sakit: 0, izin: 0, alpa: 0, total: 0 };
+    let graduation: StudentGraduation | null = null;
+
+    let effectiveStudentId = alumni.student_id || 0;
+    if (effectiveStudentId <= 0 && (alumni.nisn || alumni.nis)) {
+      const scopedStudents = await listStudentsScoped(user);
+      const normNisn = (alumni.nisn || '').trim().toLowerCase();
+      const normNis = (alumni.nis || '').trim().toLowerCase();
+      const matched =
+        (normNisn ? scopedStudents.find((s) => (s.nisn || '').trim().toLowerCase() === normNisn) : undefined) ||
+        (normNis ? scopedStudents.find((s) => (s.nis || '').trim().toLowerCase() === normNis) : undefined);
+      if (matched) effectiveStudentId = matched.id;
+    }
+
+    if (effectiveStudentId > 0) {
+      const [stSnap, docsSnap, histSnap, rombels, classes, years, allAtt, allGrads, allStatusHist] = await Promise.all([
+        getDoc(doc(db, 'students', String(effectiveStudentId))),
+        getDocs(collection(db, 'students', String(effectiveStudentId), 'documents')),
+        getDocs(collection(db, 'students', String(effectiveStudentId), 'rombel_history')),
+        listCol<Rombel>('rombels', 100),
+        listCol<SchoolClass>('classes', 50),
+        listCol<AcademicYear>('academic_years', 50),
+        listAttendanceScoped(user),
+        listCol<StudentGraduation>('student_graduation', 500),
+        listCol<StudentStatusHistory>('student_status_history', 500),
+      ]);
+
+      if (stSnap.exists()) {
+        const raw = stSnap.data() as Student & { family?: StudentFamily | null; address?: StudentAddress | null };
+        const enriched = enrichStudent(raw, rombels, classes, years);
+        student = {
+          ...enriched,
+          family: raw.family || null,
+          address: raw.address || null,
+          documents: docsSnap.docs.map((d) => d.data() as StudentDocument),
+          rombel_history: histSnap.docs.map((d) => d.data() as StudentRombelHistory).sort((a, b) => b.id - a.id),
+        };
+      }
+
+      const myAtt = allAtt.filter((x) => x.student_id === effectiveStudentId);
+      attendanceSummary = {
+        hadir: myAtt.filter((x) => x.status === 'Hadir').length,
+        sakit: myAtt.filter((x) => x.status === 'Sakit').length,
+        izin: myAtt.filter((x) => x.status === 'Izin').length,
+        alpa: myAtt.filter((x) => x.status === 'Alpa').length,
+        total: myAtt.length,
+      };
+      graduation = allGrads.filter((g) => g.student_id === effectiveStudentId).sort((a, b) => b.id - a.id)[0] || null;
+      statusHistory = allStatusHist.filter((h) => h.student_id === effectiveStudentId).sort((a, b) => b.id - a.id);
+    }
+
+    return { alumni, student, attendanceSummary, graduation, statusHistory } as T;
+  }
+
+  const alumniRestoreMatch = pathname.match(/^\/api\/alumni\/(\d+)\/restore$/);
+  if (alumniRestoreMatch && method === 'POST') {
+    if (user.role_key !== 'super_admin' && user.role_key !== 'admin_sekolah') {
+      throw new Error('Hanya Admin Sekolah atau Super Admin yang dapat mengembalikan status alumni.');
+    }
+    const alumniIdStr = alumniRestoreMatch[1];
+    const body = parseBody(options.body);
+    const alumniRef = doc(db, 'alumni', alumniIdStr);
+    const alSnap = await getDoc(alumniRef);
+    if (!alSnap.exists()) throw new Error('Data alumni tidak ditemukan.');
+    const al = alSnap.data() as AlumniRecord;
+
+    if (!al.student_id || al.student_id <= 0) {
+      throw new Error('Alumni ini berasal dari impor Excel lama dan tidak terhubung ke buku induk siswa aktif.');
+    }
+    const stRef = doc(db, 'students', String(al.student_id));
+    const stSnap = await getDoc(stRef);
+    if (!stSnap.exists()) {
+      throw new Error('Data induk siswa asli tidak ditemukan di database.');
+    }
+    const st = stSnap.data() as Student;
+    const histId = Date.now() * 1000;
+    const batch = writeBatch(db);
+    batch.update(stRef, { status: 'Aktif', updatedAt: serverTimestamp() });
+    batch.delete(alumniRef);
+    batch.set(doc(db, 'student_status_history', String(histId)), {
+      id: histId,
+      student_id: al.student_id,
+      student_name: trunc(st.full_name, 160),
+      from_status: trunc(st.status, 40),
+      to_status: 'Aktif',
+      academic_year_id: st.current_academic_year_id ?? null,
+      academic_year_name: '',
+      change_date: new Date().toISOString().slice(0, 10),
+      reason: trunc(body.reason || 'Pengembalian status alumni menjadi Aktif', 300),
+      notes: trunc(body.notes || 'Dikembalikan oleh admin melalui menu Data Alumni.', 400),
+      recorded_by: trunc(user.full_name, 140),
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+    await logActivity(user, 'RESTORE', 'ALUMNI', `Mengembalikan status alumni ${st.full_name} menjadi Siswa Aktif.`);
+    return { ok: true, message: `${st.full_name} berhasil dikembalikan menjadi Siswa Aktif.` } as T;
+  }
+
   // --- TRACER STUDY ALUMNI ---
   if (pathname === '/api/tracer-study' && method === 'GET') {
     if (user.role_key !== 'super_admin' && user.role_key !== 'admin_sekolah') {
@@ -2633,10 +3038,11 @@ export async function firebaseApiFetch<T = unknown>(rawUrl: string, options: Req
     } else {
       let subset = enriched;
       if (type === 'per-rombel' && rombelFilter) subset = enriched.filter((s) => String(s.current_rombel_id) === rombelFilter);
-      if (type === 'aktif') subset = enriched.filter((s) => s.status === 'Aktif');
+      if (type === 'aktif') subset = enriched.filter((s) => isStudentActive(s.status));
       if (type === 'pindahan-masuk') subset = enriched.filter((s) => s.status === 'Pindahan Masuk');
-      if (type === 'pindahan-keluar') subset = enriched.filter((s) => s.status === 'Pindahan Keluar');
-      if (type === 'lulus') subset = enriched.filter((s) => s.status === 'Lulus');
+      if (type === 'pindahan-keluar') subset = enriched.filter((s) => isStudentMoved(s.status));
+      if (type === 'keluar') subset = enriched.filter((s) => isStudentWithdrawn(s.status));
+      if (type === 'lulus') subset = enriched.filter((s) => isStudentGraduated(s.status));
       rows = subset.map((s) => ({ NIS: s.nis, NISN: s.nisn, 'Nama Lengkap': s.full_name, JK: s.gender, Rombel: s.rombel_name, Status: s.status, 'Tahun Masuk': s.entry_year }));
     }
 

@@ -21,6 +21,7 @@ import {
   KeyRound,
   ChevronDown,
   ChevronUp,
+  UserMinus,
 } from 'lucide-react';
 import type { AcademicYear, NavModule, PublicUser, RoleKey, SchoolProfile, Semester } from '../types';
 import { DEFAULT_LOGO, ROLE_LABELS } from '../lib/format';
@@ -47,7 +48,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Data Induk',
     items: [
-      { id: 'siswa', label: 'Data Siswa', icon: Users, roles: ['super_admin', 'admin_sekolah', 'operator', 'wali_kelas'] },
+      { id: 'siswa', label: 'Siswa Aktif', icon: Users, roles: ['super_admin', 'admin_sekolah', 'operator', 'wali_kelas'] },
       { id: 'import-excel', label: 'Import Excel', icon: FileSpreadsheet, roles: ['super_admin', 'admin_sekolah', 'operator'] },
       { id: 'tahun-ajaran', label: 'Tahun Ajaran', icon: CalendarRange, roles: ['super_admin', 'admin_sekolah'] },
       { id: 'rombel', label: 'Kelas & Rombel', icon: Layers, roles: ['super_admin', 'admin_sekolah'] },
@@ -58,7 +59,8 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: 'absensi', label: 'Absensi Siswa', icon: ClipboardCheck, roles: ['super_admin', 'admin_sekolah', 'wali_kelas'] },
       { id: 'kartu-siswa', label: 'Kartu Siswa QR', icon: IdCard, roles: ['super_admin', 'admin_sekolah', 'operator'] },
-      { id: 'pindahan', label: 'Siswa Pindahan', icon: ArrowLeftRight, roles: ['super_admin', 'admin_sekolah', 'operator'] },
+      { id: 'pindahan', label: 'Siswa Pindah', icon: ArrowLeftRight, roles: ['super_admin', 'admin_sekolah', 'operator'] },
+      { id: 'siswa-keluar', label: 'Siswa Keluar', icon: UserMinus, roles: ['super_admin', 'admin_sekolah', 'operator'] },
       { id: 'kenaikan-kelas', label: 'Kenaikan & Kelulusan', icon: TrendingUp, roles: ['super_admin', 'admin_sekolah'] },
       { id: 'alumni', label: 'Data Alumni', icon: GraduationCap, roles: ['super_admin', 'admin_sekolah'] },
     ],

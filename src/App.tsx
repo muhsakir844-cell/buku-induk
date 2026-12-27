@@ -15,6 +15,7 @@ import { RombelModule } from './components/modules/RombelModule';
 import { AttendanceModule } from './components/modules/AttendanceModule';
 import { StudentCardsModule } from './components/modules/StudentCardsModule';
 import { TransfersModule } from './components/modules/TransfersModule';
+import { WithdrawnStudentsModule } from './components/modules/WithdrawnStudentsModule';
 import { PromotionModule } from './components/modules/PromotionModule';
 import { AlumniModule } from './components/modules/AlumniModule';
 import { ReportsModule } from './components/modules/ReportsModule';
@@ -149,6 +150,7 @@ function BukuIndukApp() {
       {activeModule === 'absensi' && <AttendanceModule school={school} />}
       {activeModule === 'kartu-siswa' && <StudentCardsModule school={school} activeYear={activeYear} />}
       {activeModule === 'pindahan' && <TransfersModule />}
+      {activeModule === 'siswa-keluar' && <WithdrawnStudentsModule user={user} />}
       {activeModule === 'kenaikan-kelas' && <PromotionModule school={school} />}
       {activeModule === 'alumni' && <AlumniModule school={school} />}
       {activeModule === 'laporan' && <ReportsModule />}

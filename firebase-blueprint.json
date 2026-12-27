@@ -183,7 +183,7 @@
         "entry_date": { "type": "string", "maxLength": 32 },
         "entry_year": { "type": "number" },
         "accepted_class": { "type": "string", "maxLength": 40 },
-        "status": { "type": "string", "enum": ["Aktif", "Pindahan Masuk", "Pindahan Keluar", "Lulus", "Tinggal Kelas", "Alumni", "Nonaktif"] },
+        "status": { "type": "string", "enum": ["Aktif", "Lulus", "Pindah", "Keluar", "Pindahan Masuk", "Pindahan Keluar", "Tinggal Kelas", "Alumni", "Nonaktif"] },
         "current_rombel_id": { "type": "number" },
         "current_academic_year_id": { "type": "number" },
         "kk_number": { "type": "string", "maxLength": 40 },
@@ -335,6 +335,9 @@
         "parent_name": { "type": "string", "maxLength": 160 },
         "entry_year": { "type": ["number", "null"] },
         "graduation_year": { "type": "number" },
+        "graduation_date": { "type": "string", "maxLength": 32 },
+        "graduation_notes": { "type": "string", "maxLength": 300 },
+        "academic_year_id": { "type": ["number", "null"] },
         "academic_year": { "type": "string", "maxLength": 32 },
         "last_rombel_name": { "type": "string", "maxLength": 60 },
         "certificate_no": { "type": "string", "maxLength": 80 },
@@ -348,6 +351,27 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "student_id", "full_name", "gender", "graduation_year", "createdBy", "createdAt", "updatedAt"]
+    },
+    "StudentStatusHistory": {
+      "title": "StudentStatusHistory",
+      "description": "Audit riwayat perubahan status siswa (Aktif, Lulus, Pindah, Keluar).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "student_id": { "type": "number" },
+        "student_name": { "type": "string", "maxLength": 160 },
+        "from_status": { "type": "string", "maxLength": 40 },
+        "to_status": { "type": "string", "maxLength": 40 },
+        "academic_year_id": { "type": ["number", "null"] },
+        "academic_year_name": { "type": "string", "maxLength": 40 },
+        "change_date": { "type": "string", "maxLength": 32 },
+        "reason": { "type": "string", "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "recorded_by": { "type": "string", "maxLength": 140 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "student_id", "student_name", "from_status", "to_status", "change_date", "createdBy", "createdAt"]
     },
     "TracerStudyRecord": {
       "title": "TracerStudyRecord",
@@ -548,6 +572,10 @@
     "/student_graduation/{gradId}": {
       "schema": { "$ref": "#/entities/StudentGraduation" },
       "description": "Koleksi kelulusan siswa."
+    },
+    "/student_status_history/{historyId}": {
+      "schema": { "$ref": "#/entities/StudentStatusHistory" },
+      "description": "Koleksi riwayat perubahan status siswa."
     },
     "/alumni/{alumniId}": {
       "schema": { "$ref": "#/entities/AlumniRecord" },

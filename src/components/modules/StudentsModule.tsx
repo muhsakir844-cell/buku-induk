@@ -14,6 +14,8 @@ import {
   ChevronRight,
   ArrowUpDown,
   FileText,
+  History,
+  RefreshCw,
 } from 'lucide-react';
 import { apiDownload, apiFetch } from '../../lib/api';
 import { compressStudentPhoto } from '../../lib/imageUtils';
@@ -25,7 +27,7 @@ import {
   formatDateID,
   statusColorText,
 } from '../../lib/format';
-import type { PublicUser, Rombel, SchoolClass, SchoolProfile, StudentFull, StudentStatus } from '../../types';
+import type { PublicUser, Rombel, SchoolClass, SchoolProfile, StudentFull, StudentStatus, StudentStatusHistory } from '../../types';
 import { useToast } from '../ui/ToastProvider';
 
 interface MetaData {
@@ -35,9 +37,11 @@ interface MetaData {
 
 const STATUS_OPTIONS: StudentStatus[] = [
   'Aktif',
+  'Lulus',
+  'Pindah',
+  'Keluar',
   'Pindahan Masuk',
   'Pindahan Keluar',
-  'Lulus',
   'Tinggal Kelas',
   'Alumni',
   'Nonaktif',
@@ -100,13 +104,23 @@ export function StudentsModule({ user, school }: { user: PublicUser; school: Sch
   const [q, setQ] = useState('');
   const [filterClass, setFilterClass] = useState('');
   const [filterRombel, setFilterRombel] = useState('');
-  const [filterStatus, setFilterStatus] = useState('Semua');
+  const [filterStatus, setFilterStatus] = useState('Aktif');
   const [filterYear, setFilterYear] = useState('');
   const [sortBy, setSortBy] = useState('full_name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
 
   // Detail & Form views
   const [selectedStudent, setSelectedStudent] = useState<StudentFull | null>(null);
+  const [statusHistory, setStatusHistory] = useState<StudentStatusHistory[]>([]);
+  const [loadingStatusHist, setLoadingStatusHist] = useState(false);
+  const [showStatusModal, setShowStatusModal] = useState(false);
+  const [statusForm, setStatusForm] = useState({
+    status: 'Pindah' as 'Aktif' | 'Pindah' | 'Keluar',
+    change_date: new Date().toISOString().slice(0, 10),
+    reason: '',
+    notes: '',
+  });
+  const [savingStatus, setSavingStatus] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [formTab, setFormTab] = useState<'identitas' | 'keluarga' | 'alamat' | 'pendidikan' | 'admin'>('identitas');
@@ -117,6 +131,54 @@ export function StudentsModule({ user, school }: { user: PublicUser; school: Sch
   useEffect(() => {
     apiFetch<MetaData>('/api/meta/classes-rombels').then(setMeta).catch(() => undefined);
   }, []);
+
+  const loadStatusHistory = useCallback(async (studentId: number) => {
+    setLoadingStatusHist(true);
+    try {
+      const list = await apiFetch<StudentStatusHistory[]>(`/api/students/${studentId}/status-history`);
+      setStatusHistory(list);
+    } catch {
+      setStatusHistory([]);
+    } finally {
+      setLoadingStatusHist(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedStudent?.id) {
+      loadStatusHistory(selectedStudent.id);
+    } else {
+      setStatusHistory([]);
+    }
+  }, [selectedStudent?.id, loadStatusHistory]);
+
+  const handleStatusChangeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedStudent) return;
+    const ok = await confirm({
+      title: 'Konfirmasi Perubahan Status',
+      message: `Ubah status ${selectedStudent.full_name} dari ${selectedStudent.status} menjadi ${statusForm.status}? Seluruh data induk dan riwayat akademik tetap tersimpan.`,
+      confirmLabel: 'Simpan Status',
+    });
+    if (!ok) return;
+    setSavingStatus(true);
+    try {
+      await apiFetch(`/api/students/${selectedStudent.id}/status`, {
+        method: 'POST',
+        body: JSON.stringify(statusForm),
+      });
+      notify('success', 'Status Diperbarui', `Status ${selectedStudent.full_name} kini menjadi ${statusForm.status}.`);
+      setSelectedStudent((prev) => (prev ? { ...prev, status: statusForm.status } : null));
+      setShowStatusModal(false);
+      setStatusForm((prev) => ({ ...prev, reason: '', notes: '' }));
+      loadStatusHistory(selectedStudent.id);
+      fetchStudents();
+    } catch (err) {
+      notify('error', 'Gagal Mengubah Status', err instanceof Error ? err.message : 'Terjadi kesalahan.');
+    } finally {
+      setSavingStatus(false);
+    }
+  };
 
   const fetchStudents = useCallback(async () => {
     setLoading(true);
@@ -339,16 +401,34 @@ export function StudentsModule({ user, school }: { user: PublicUser; school: Sch
             <ArrowLeft className="w-4 h-4" />
             <span>Kembali ke Daftar Siswa</span>
           </button>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {canEdit && (
-              <button
-                type="button"
-                onClick={() => openEdit(st)}
-                className="px-3.5 py-2 text-sm font-medium bg-white border border-slate-200 hover:bg-slate-50 rounded-lg flex items-center gap-2 cursor-pointer"
-              >
-                <Pencil className="w-4 h-4" />
-                <span>Edit Data</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusForm({
+                      status: st.status === 'Aktif' ? 'Pindah' : 'Aktif',
+                      change_date: new Date().toISOString().slice(0, 10),
+                      reason: '',
+                      notes: '',
+                    });
+                    setShowStatusModal(true);
+                  }}
+                  className="px-3.5 py-2 text-sm font-medium bg-white border border-slate-200 hover:bg-slate-50 rounded-lg flex items-center gap-2 cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4 text-emerald-700" />
+                  <span>Ubah Status</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openEdit(st)}
+                  className="px-3.5 py-2 text-sm font-medium bg-white border border-slate-200 hover:bg-slate-50 rounded-lg flex items-center gap-2 cursor-pointer"
+                >
+                  <Pencil className="w-4 h-4" />
+                  <span>Edit Data</span>
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -591,6 +671,46 @@ export function StudentsModule({ user, school }: { user: PublicUser; school: Sch
             )}
           </div>
 
+          {/* Status Change History */}
+          <div>
+            <h3 className="text-sm font-bold text-[#0F2540] border-b border-slate-200 pb-2 mb-3 flex items-center gap-2">
+              <History className="w-4 h-4 text-slate-500" />
+              <span>F. Riwayat Perubahan Status</span>
+            </h3>
+            {loadingStatusHist ? (
+              <p className="text-xs text-slate-500 py-2">Memuat riwayat status...</p>
+            ) : statusHistory.length === 0 ? (
+              <p className="text-xs text-slate-500 py-2">Belum ada riwayat perubahan status tercatat.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="text-slate-500 border-b border-slate-200">
+                    <tr>
+                      <th className="py-2 pr-4 font-semibold">Tanggal</th>
+                      <th className="py-2 pr-4 font-semibold">Perubahan</th>
+                      <th className="py-2 pr-4 font-semibold">Alasan / Catatan</th>
+                      <th className="py-2 font-semibold">Petugas</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {statusHistory.map((h) => (
+                      <tr key={h.id}>
+                        <td className="py-2 pr-4 font-mono tabular-nums text-slate-600">{formatDateID(h.change_date)}</td>
+                        <td className="py-2 pr-4 font-semibold text-[#0F2540]">
+                          {h.from_status} → {h.to_status}
+                        </td>
+                        <td className="py-2 pr-4 text-slate-600">
+                          {[h.reason, h.notes].filter(Boolean).join(' · ') || '-'}
+                        </td>
+                        <td className="py-2 text-slate-500">{h.recorded_by || '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
           {/* Print Signature Block */}
           <div className="hidden print:flex justify-end pt-10">
             <div className="text-center text-xs w-64">
@@ -602,6 +722,79 @@ export function StudentsModule({ user, school }: { user: PublicUser; school: Sch
             </div>
           </div>
         </div>
+
+        {/* Status Change Modal */}
+        {showStatusModal && (
+          <div className="no-print fixed inset-0 z-[105] bg-slate-950/50 flex items-center justify-center p-4">
+            <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-md w-full p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-lg font-bold text-[#0F2540]">Ubah Status Siswa</h3>
+                <button type="button" onClick={() => setShowStatusModal(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <form onSubmit={handleStatusChangeSubmit} className="space-y-4">
+                <div className="p-3 rounded-lg bg-slate-50 text-xs text-slate-700">
+                  <p className="font-semibold text-[#0F2540]">{st.full_name}</p>
+                  <p>Status saat ini: <span className={statusColorText(st.status)}>{st.status}</span></p>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Status Baru</label>
+                  <select
+                    value={statusForm.status}
+                    onChange={(e) => setStatusForm({ ...statusForm, status: e.target.value as 'Aktif' | 'Pindah' | 'Keluar' })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="Aktif">Aktif</option>
+                    <option value="Pindah">Pindah (ke sekolah/madrasah lain)</option>
+                    <option value="Keluar">Keluar (berhenti sebelum lulus)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Tanggal Perubahan</label>
+                  <input
+                    type="date"
+                    required
+                    value={statusForm.change_date}
+                    onChange={(e) => setStatusForm({ ...statusForm, change_date: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Alasan</label>
+                  <input
+                    required
+                    value={statusForm.reason}
+                    onChange={(e) => setStatusForm({ ...statusForm, reason: e.target.value })}
+                    placeholder="Contoh: Pindah domisili, mengundurkan diri, dll."
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Catatan Tambahan</label>
+                  <textarea
+                    rows={2}
+                    value={statusForm.notes}
+                    onChange={(e) => setStatusForm({ ...statusForm, notes: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Data siswa tidak akan dihapus. Perubahan dicatat otomatis dalam riwayat status.
+                  Untuk kelulusan, gunakan menu Kenaikan &amp; Kelulusan.
+                </p>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setShowStatusModal(false)} className="px-4 py-2 text-sm bg-slate-100 rounded-lg cursor-pointer">
+                    Batal
+                  </button>
+                  <button type="submit" disabled={savingStatus} className="px-4 py-2 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-lg cursor-pointer">
+                    {savingStatus ? 'Menyimpan...' : 'Simpan Status'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -611,9 +804,9 @@ export function StudentsModule({ user, school }: { user: PublicUser; school: Sch
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-[#0F2540]">Buku Induk Data Siswa</h1>
+          <h1 className="text-2xl font-bold text-[#0F2540]">Siswa Aktif & Buku Induk</h1>
           <p className="text-sm text-slate-600 mt-0.5">
-            Total <span className="font-mono font-semibold tabular-nums">{total}</span> peserta didik sesuai filter aktif
+            Total <span className="font-mono font-semibold tabular-nums">{total}</span> peserta didik sesuai filter {filterStatus === 'Semua' ? 'semua status' : `status ${filterStatus}`}
           </p>
         </div>
         <div className="flex items-center gap-2">

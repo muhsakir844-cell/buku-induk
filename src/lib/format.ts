@@ -46,10 +46,12 @@ export function statusColorText(status: string): string {
     case 'Pindahan Masuk':
     case 'Izin':
       return 'text-sky-700 font-semibold';
+    case 'Pindah':
+    case 'Pindahan Keluar':
     case 'Sakit':
     case 'Tinggal Kelas':
       return 'text-amber-700 font-semibold';
-    case 'Pindahan Keluar':
+    case 'Keluar':
     case 'Alpa':
     case 'Nonaktif':
       return 'text-rose-700 font-semibold';
@@ -59,6 +61,22 @@ export function statusColorText(status: string): string {
     default:
       return 'text-slate-700 font-medium';
   }
+}
+
+export function isStudentActive(status: string): boolean {
+  return status === 'Aktif' || status === 'Pindahan Masuk' || status === 'Tinggal Kelas';
+}
+
+export function isStudentGraduated(status: string): boolean {
+  return status === 'Lulus' || status === 'Alumni';
+}
+
+export function isStudentMoved(status: string): boolean {
+  return status === 'Pindah' || status === 'Pindahan Keluar';
+}
+
+export function isStudentWithdrawn(status: string): boolean {
+  return status === 'Keluar' || status === 'Nonaktif';
 }
 
 export const CAMPUS_IMAGE = '/src/assets/images/school_campus_hero_1798000093074.jpg';

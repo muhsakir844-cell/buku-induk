@@ -92,9 +92,11 @@ export interface Rombel {
 
 export type StudentStatus =
   | 'Aktif'
+  | 'Lulus'
+  | 'Pindah'
+  | 'Keluar'
   | 'Pindahan Masuk'
   | 'Pindahan Keluar'
-  | 'Lulus'
   | 'Tinggal Kelas'
   | 'Alumni'
   | 'Nonaktif';
@@ -264,6 +266,9 @@ export interface AlumniRecord {
   parent_name?: string;
   entry_year?: number | null;
   graduation_year: number;
+  graduation_date?: string;
+  graduation_notes?: string;
+  academic_year_id?: number | null;
   academic_year?: string;
   last_rombel_name: string;
   certificate_no: string;
@@ -273,6 +278,21 @@ export interface AlumniRecord {
   address: string;
   current_activity: string;
   created_at: string;
+}
+
+export interface StudentStatusHistory {
+  id: number;
+  student_id: number;
+  student_name: string;
+  from_status: string;
+  to_status: string;
+  academic_year_id?: number | null;
+  academic_year_name?: string;
+  change_date: string;
+  reason: string;
+  notes: string;
+  recorded_by: string;
+  created_at?: string;
 }
 
 export type TracerStudyStatus =
@@ -438,6 +458,7 @@ export type NavModule =
   | 'absensi'
   | 'kartu-siswa'
   | 'pindahan'
+  | 'siswa-keluar'
   | 'kenaikan-kelas'
   | 'alumni'
   | 'laporan'
