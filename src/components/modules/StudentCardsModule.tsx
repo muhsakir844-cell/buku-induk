@@ -689,40 +689,40 @@ export function StudentCardsModule({
                     </div>
                   </div>
 
-                  {/* Signature & Stamp Block — directly on card, zero wrapper box */}
-                  <div className="text-center shrink-0 flex flex-col items-center">
-                    <p className="text-[6.5px] sm:text-[7px] opacity-90 leading-none">
+                  {/* Signature & Stamp Block — compact rounded white box matching reference */}
+                  <div className="bg-white rounded-md shadow-sm px-2 py-1 sm:px-2.5 sm:py-1.5 text-center shrink-0 flex flex-col items-center">
+                    <p className="text-[6px] sm:text-[6.6px] font-medium text-slate-700 leading-none whitespace-nowrap">
                       {school?.principal_signature_text || 'Kepala Sekolah/Madrasah'},
                     </p>
                     {(school?.school_stamp_url || school?.principal_signature_url) ? (
-                      <div className="inline-flex items-center justify-center h-[30px] sm:h-[34px] my-0.5">
+                      <div className="inline-flex items-center justify-center h-[28px] sm:h-[32px] my-0.5">
                         {school?.school_stamp_url && (
                           <CleanInkImage
                             src={school.school_stamp_url}
                             alt="Stempel Madrasah"
-                            onDark={th.isDark}
-                            className="h-[30px] w-[30px] sm:h-[34px] sm:w-[34px] object-contain opacity-95 shrink-0"
+                            onDark={false}
+                            className="h-[28px] w-[28px] sm:h-[32px] sm:w-[32px] object-contain shrink-0"
                           />
                         )}
                         {school?.principal_signature_url && (
                           <CleanInkImage
                             src={school.principal_signature_url}
                             alt="Tanda Tangan Kepala"
-                            onDark={th.isDark}
-                            className={`h-[26px] sm:h-[30px] max-w-[70px] sm:max-w-[78px] object-contain shrink-0 ${
+                            onDark={false}
+                            className={`h-[24px] sm:h-[28px] max-w-[66px] sm:max-w-[74px] object-contain shrink-0 ${
                               school?.school_stamp_url ? '-ml-3.5' : ''
                             }`}
                           />
                         )}
                       </div>
                     ) : (
-                      <div className="h-[22px]" />
+                      <div className="h-[20px]" />
                     )}
-                    <p className="text-[7px] sm:text-[7.8px] font-extrabold underline leading-tight whitespace-nowrap">
+                    <p className="text-[6.8px] sm:text-[7.4px] font-extrabold underline text-slate-900 leading-tight whitespace-nowrap">
                       {school?.principal_name || 'Kepala Sekolah'}
                     </p>
                     {school?.principal_nip && (
-                      <p className={`text-[5.5px] sm:text-[6px] font-mono leading-none whitespace-nowrap mt-0.5 ${th.sub}`}>
+                      <p className="text-[5.2px] sm:text-[5.8px] font-mono text-slate-600 leading-none whitespace-nowrap mt-0.5">
                         NIP. {school.principal_nip}
                       </p>
                     )}
