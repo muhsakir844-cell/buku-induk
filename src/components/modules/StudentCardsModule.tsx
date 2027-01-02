@@ -1,5 +1,15 @@
-import React, { useEffect, useState } from 'react';
-import { Printer, QrCode, FlipHorizontal2, Columns2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Printer,
+  QrCode,
+  FlipHorizontal2,
+  Columns2,
+  Search,
+  CheckSquare,
+  Square,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { DEFAULT_FEMALE_PHOTO, DEFAULT_LOGO, DEFAULT_MALE_PHOTO } from '../../lib/format';
 import type { AcademicYear, Rombel, SchoolProfile, StudentFull } from '../../types';
@@ -153,7 +163,9 @@ export function StudentCardsModule({
   const [rombels, setRombels] = useState<Rombel[]>([]);
   const [students, setStudents] = useState<StudentFull[]>([]);
   const [filterRombel, setFilterRombel] = useState('');
-  const [selectedId, setSelectedId] = useState<string>('all');
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showChecklist, setShowChecklist] = useState(true);
   const [template, setTemplate] = useState<CardTemplate>('emerald-modern');
   const [viewMode, setViewMode] = useState<ViewMode>('both');
   const [perPageCols, setPerPageCols] = useState<1 | 2>(1);
@@ -168,38 +180,91 @@ export function StudentCardsModule({
   }, []);
 
   useEffect(() => {
-    const url = filterRombel ? `/api/students?rombel_id=${filterRombel}&limit=100` : '/api/students?limit=100';
-    apiFetch<{ items: StudentFull[] }>(url).then((res) => {
+    const params = new URLSearchParams({ status: 'Aktif', limit: '500' });
+    if (filterRombel) params.set('rombel_id', filterRombel);
+    apiFetch<{ items: StudentFull[] }>(`/api/students?${params.toString()}`).then((res) => {
       setStudents(res.items);
-      setSelectedId('all');
+      setSelectedIds(res.items.map((s) => s.id));
     });
   }, [filterRombel]);
 
-  const cardsToShow = selectedId === 'all' ? students : students.filter((s) => String(s.id) === selectedId);
+  const filteredStudents = useMemo(() => {
+    const needle = searchQuery.trim().toLowerCase();
+    if (!needle) return students;
+    return students.filter((s) =>
+      `${s.full_name} ${s.nis} ${s.nisn || ''} ${s.rombel_name || ''}`.toLowerCase().includes(needle)
+    );
+  }, [students, searchQuery]);
 
-  const generateQRs = async () => {
-    if (!cardsToShow.length) return;
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const cardsToShow = useMemo(
+    () => students.filter((s) => selectedIdSet.has(s.id)),
+    [students, selectedIdSet]
+  );
+
+  const toggleStudent = (id: number) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const selectAllFiltered = () => {
+    const filteredIds = filteredStudents.map((s) => s.id);
+    setSelectedIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+  };
+
+  const clearSelection = () => {
+    if (searchQuery.trim()) {
+      const filteredSet = new Set(filteredStudents.map((s) => s.id));
+      setSelectedIds((prev) => prev.filter((id) => !filteredSet.has(id)));
+    } else {
+      setSelectedIds([]);
+    }
+  };
+
+  const allFilteredSelected =
+    filteredStudents.length > 0 && filteredStudents.every((s) => selectedIdSet.has(s.id));
+
+  const generateQRs = async (targetList?: StudentFull[], silent = false) => {
+    const list = targetList || cardsToShow;
+    if (!list.length) {
+      if (!silent) {
+        notify('warning', 'Belum Ada Siswa Dipilih', 'Centang minimal satu siswa terlebih dahulu.');
+      }
+      return;
+    }
     setGenerating(true);
     try {
       const res = await apiFetch<Record<number, { qr: string; card_number: string }>>('/api/cards/batch-qr', {
         method: 'POST',
-        body: JSON.stringify({ student_ids: cardsToShow.map((c) => c.id), template }),
+        body: JSON.stringify({ student_ids: list.map((c) => c.id), template }),
       });
       setQrMap((prev) => ({ ...prev, ...res }));
-      notify('success', 'QR Code Siap', `${Object.keys(res).length} kartu pelajar digital telah disiapkan.`);
+      if (!silent) {
+        notify('success', 'QR Code Siap', `${Object.keys(res).length} kartu pelajar digital telah disiapkan.`);
+      }
     } catch (err) {
-      notify('error', 'Gagal Membuat QR', err instanceof Error ? err.message : 'Terjadi kesalahan.');
+      if (!silent) {
+        notify('error', 'Gagal Membuat QR', err instanceof Error ? err.message : 'Terjadi kesalahan.');
+      }
     } finally {
       setGenerating(false);
     }
   };
 
   useEffect(() => {
-    if (cardsToShow.length > 0 && !qrMap[cardsToShow[0].id]) {
-      generateQRs();
+    const missing = cardsToShow.filter((s) => !qrMap[s.id]);
+    if (missing.length > 0) {
+      generateQRs(missing, true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [students]);
+
+  const handlePrint = () => {
+    if (!cardsToShow.length) {
+      notify('warning', 'Belum Ada Kartu Dipilih', 'Centang minimal satu siswa yang akan dicetak kartunya.');
+      return;
+    }
+    window.print();
+  };
 
   const themeClasses = (tpl: CardTemplate) => {
     if (tpl === 'emerald-modern') {
@@ -298,39 +363,33 @@ export function StudentCardsModule({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={generateQRs}
-            disabled={generating}
-            className="px-3.5 py-2 text-xs font-semibold text-[#0F2540] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+            onClick={() => generateQRs()}
+            disabled={generating || cardsToShow.length === 0}
+            className="px-3.5 py-2 text-xs font-semibold text-[#0F2540] bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
           >
             <QrCode className="w-4 h-4" />
             <span>{generating ? 'Memproses...' : 'Perbarui QR Code'}</span>
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
-            className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+            onClick={handlePrint}
+            disabled={cardsToShow.length === 0}
+            className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Printer className="w-4 h-4" />
-            <span>Cetak Sekarang</span>
+            <span>Cetak Sekarang ({cardsToShow.length})</span>
           </button>
         </div>
       </div>
 
       {/* Controls */}
       <div className="no-print bg-white border border-slate-200 rounded-xl p-4 space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Filter Rombel</label>
             <select value={filterRombel} onChange={(e) => setFilterRombel(e.target.value)} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
-              <option value="">Semua Siswa</option>
+              <option value="">Semua Siswa Aktif</option>
               {rombels.map((r) => <option key={r.id} value={r.id}>{r.rombel_name}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Pilih Siswa</label>
-            <select value={selectedId} onChange={(e) => setSelectedId(e.target.value)} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
-              <option value="all">Semua ({students.length} kartu)</option>
-              {students.map((s) => <option key={s.id} value={s.id}>{s.full_name} ({s.nis})</option>)}
             </select>
           </div>
           <div>
@@ -359,13 +418,112 @@ export function StudentCardsModule({
               </button>
             </div>
           </div>
-          {viewMode !== 'both' && (
+          {viewMode !== 'both' ? (
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Tata Letak Baris</label>
               <select value={String(perPageCols)} onChange={(e) => setPerPageCols(Number(e.target.value) as 1 | 2)} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
                 <option value="2">2 Kartu per Baris</option>
                 <option value="1">1 Kartu per Baris</option>
               </select>
+            </div>
+          ) : (
+            <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between">
+              <span>Kartu siap dicetak:</span>
+              <span className="font-mono font-bold text-[#0F2540] tabular-nums">
+                {cardsToShow.length} / {students.length} siswa
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Checklist Siswa yang Akan Dicetak */}
+        <div className="pt-3 border-t border-slate-100 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setShowChecklist((v) => !v)}
+              className="inline-flex items-center gap-2 text-xs font-bold text-[#0F2540] cursor-pointer"
+            >
+              {showChecklist ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
+              <span>Pilih Siswa untuk Dicetak</span>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-mono text-[11px] tabular-nums">
+                {cardsToShow.length} / {students.length}
+              </span>
+            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={selectAllFiltered}
+                disabled={filteredStudents.length === 0 || allFilteredSelected}
+                className="px-2.5 py-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-45 rounded-md inline-flex items-center gap-1 cursor-pointer"
+              >
+                <CheckSquare className="w-3.5 h-3.5" />
+                <span>Pilih Semua</span>
+              </button>
+              <button
+                type="button"
+                onClick={clearSelection}
+                disabled={cardsToShow.length === 0}
+                className="px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-45 rounded-md inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Square className="w-3.5 h-3.5" />
+                <span>Kosongkan</span>
+              </button>
+            </div>
+          </div>
+
+          {showChecklist && (
+            <div className="space-y-2.5">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Cari nama siswa, NIS, atau NISN..."
+                  className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                />
+              </div>
+
+              {filteredStudents.length === 0 ? (
+                <p className="text-xs text-slate-500 py-4 text-center border border-dashed border-slate-200 rounded-lg">
+                  Tidak ada siswa yang sesuai pencarian.
+                </p>
+              ) : (
+                <div className="max-h-56 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pr-1">
+                  {filteredStudents.map((st) => {
+                    const checked = selectedIdSet.has(st.id);
+                    return (
+                      <label
+                        key={st.id}
+                        className={`flex items-center gap-2.5 p-2 rounded-lg border text-xs cursor-pointer transition-colors select-none ${
+                          checked
+                            ? 'border-emerald-500 bg-emerald-50/60 text-[#0F2540]'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleStudent(st.id)}
+                          className="w-4 h-4 accent-emerald-600 shrink-0 cursor-pointer"
+                        />
+                        <img
+                          src={st.photo_url || (st.gender === 'L' ? DEFAULT_MALE_PHOTO : DEFAULT_FEMALE_PHOTO)}
+                          alt={st.full_name}
+                          referrerPolicy="no-referrer"
+                          className="w-7 h-8 object-cover rounded border border-slate-200 bg-slate-100 shrink-0"
+                        />
+                        <div className="min-w-0 flex-1 leading-tight">
+                          <p className="font-semibold truncate">{st.full_name}</p>
+                          <p className="text-[11px] text-slate-500 font-mono truncate">
+                            {st.nis}{st.rombel_name ? ` · ${st.rombel_name}` : ''}
+                          </p>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -398,6 +556,16 @@ export function StudentCardsModule({
           </p>
         </div>
       </div>
+
+      {/* Empty selection state */}
+      {cardsToShow.length === 0 && (
+        <div className="no-print bg-white border border-dashed border-slate-300 rounded-xl p-10 text-center space-y-2">
+          <p className="text-sm font-semibold text-[#0F2540]">Belum ada siswa yang dipilih</p>
+          <p className="text-xs text-slate-500">
+            Centang minimal satu siswa pada daftar checklist di atas untuk menampilkan pratinjau dan mencetak kartu.
+          </p>
+        </div>
+      )}
 
       {/* Cards Preview / Print Sheet */}
       <div
